@@ -1,0 +1,603 @@
+import QtQuick
+import Quickshell.Io
+import "project/components/services"
+
+// Drives the REAL NetworkDetailsManager against a fake NetworkManager: a small
+// model of `nmcli` (saved connections, profile settings, devices, internet
+// check) that answers the exact argument lists the manager sends.
+Item {
+    id: stage
+    signal finished()
+
+    NetworkDetailsManager {
+        id: mgr
+        commandTimeoutMs: 400
+        activateTimeoutMs: 700
+        checkDelayMs: 30
+    }
+
+    readonly property string uHOME: "11111111-1111-1111-1111-111111111111"
+    readonly property string uWIRED: "22222222-2222-2222-2222-222222222222"
+    readonly property string uWORKVPN: "33333333-3333-3333-3333-333333333333"
+    readonly property string uWG: "44444444-4444-4444-4444-444444444444"
+    readonly property string uCAFE: "55555555-5555-5555-5555-555555555555"
+
+    // ---- the fake NetworkManager ----------------------------------------------------------------------------------
+    property var st: ({})
+
+    function freshState() {
+        return {
+            connections: [
+                { name: "Home", uuid: uHOME, type: "wifi", device: "wlan0" },
+                { name: "Wired connection 1", uuid: uWIRED, type: "ethernet", device: "enp1s0" },
+                { name: "Work VPN", uuid: uWORKVPN, type: "vpn", device: "" },
+                { name: "wg0", uuid: uWG, type: "wireguard", device: "" },
+                { name: "Cafe", uuid: uCAFE, type: "wifi", device: "" }
+            ],
+            active: [uHOME, uWIRED],
+            profiles: {},
+            secrets: {},
+            connectivity: "",       // "" = work it out from the settings
+            upFails: false,
+            modifyFails: false,
+            importFails: false,
+            listHangs: false,
+            copyCode: 0,
+            clipboard: "",
+            next: 1,
+            lastPasswordUp: null
+        }
+    }
+
+    function baseProfile() {
+        return {
+            "connection.autoconnect": "yes", "connection.autoconnect-priority": "0", "connection.metered": "unknown",
+            "ipv4.method": "auto", "ipv4.addresses": "", "ipv4.gateway": "", "ipv4.dns": "", "ipv4.dns-search": "",
+            "ipv4.ignore-auto-dns": "no", "ipv6.dns": "", "ipv6.ignore-auto-dns": "no"
+        }
+    }
+
+    function newUuid() {
+        const n = String(st.next++)
+        return "bbbbbbbb-0000-0000-0000-" + ("000000000000" + n).slice(-12)
+    }
+
+    function connectionFor(uuid) { return st.connections.find(c => c.uuid === uuid) }
+    function ok(out) { return { code: 0, out: out || "", err: "" } }
+    function fail(err, code) { return { code: code || 1, out: "", err: err } }
+
+    function internet() {
+        if (st.connectivity !== "")
+            return st.connectivity
+        const gateway = (st.profiles[uHOME] || {})["ipv4.gateway"]
+        return gateway === "192.168.9.9" ? "none" : "full"
+    }
+
+    function nmHandler(cmd, stdin) {
+        if (cmd[0] === "sh") {
+            if (String(cmd[2]).indexOf("wl-copy") >= 0) {
+                if (st.copyCode !== 0)
+                    return fail("wl-copy: not found", st.copyCode)
+                st.clipboard = stdin.replace(/\n$/, "")
+                return ok()
+            }
+            // The password script: standard input has the password.
+            const line = stdin.replace(/\n$/, "")
+            st.lastPasswordUp = { uuid: cmd[4], line: line }
+            if (line === "wrong-password")
+                return fail("Error: Connection activation failed: (7) Secrets were required, but not provided.", 4)
+            st.active.push(cmd[4])
+            st.secrets[cmd[4]] = line
+            return ok("Connection successfully activated")
+        }
+
+        let a = cmd.slice(1)
+
+        // The time limit for starting a connection (`-w 40`) is a global option.
+        if (a[0] === "-w")
+            a = a.slice(2)
+
+        if (a[0] === "--show-secrets") {
+            const uuid = a[a.length - 1]
+            return ok((st.secrets[uuid] || "") + "\n")
+        }
+
+        let fields = null
+        if (a[0] === "-t" && a[1] === "-f") {
+            fields = a[2].split(",")
+            a = a.slice(3)
+        }
+
+        if (fields && a[0] === "connection" && a[1] === "show" && a.length === 2) {
+            if (st.listHangs)
+                return null
+            if (fields.join(",") === "UUID")
+                return ok("")
+            return ok(st.connections.map(c => c.name.replace(/:/g, "\\:") + ":" + c.uuid + ":" + c.type + ":" + c.device).join("\n") + "\n")
+        }
+        if (fields && a[0] === "connection" && a[1] === "show" && a[2] === "--active")
+            return ok(st.active.join("\n") + "\n")
+
+        if (fields && a[0] === "connection" && a[1] === "show" && a[2] === "uuid") {
+            const profile = st.profiles[a[3]]
+            if (!connectionFor(a[3]))
+                return fail("Error: Connection 'x' does not exist.", 10)
+            const p = profile || baseProfile()
+            return ok(fields.filter(f => p[f] !== undefined).map(f => f + ":" + String(p[f]).replace(/:/g, "\\:")).join("\n") + "\n")
+        }
+
+        if (fields && a[0] === "device" && a[1] === "show") {
+            return ok([
+                "GENERAL.DEVICE:" + a[2],
+                "GENERAL.HWADDR:AA\\:BB\\:CC\\:DD\\:EE\\:FF",
+                "GENERAL.MTU:1500",
+                "GENERAL.CONNECTION:Home",
+                "IP4.ADDRESS[1]:192.168.1.23/24",
+                "IP4.GATEWAY:192.168.1.1",
+                "IP4.DNS[1]:192.168.1.1",
+                "IP4.DNS[2]:1.1.1.1",
+                "IP4.DOMAIN[1]:lan",
+                "IP6.ADDRESS[1]:fe80::1/64"
+            ].join("\n") + "\n")
+        }
+
+        if (fields && a[0] === "device" && a[1] === "wifi" && a[2] === "list") {
+            return ok("*:Home:36:5180 MHz:540 Mbit/s:82:WPA2:AA\\:BB\\:CC\\:DD\\:EE\\:01\n"
+                + " :Neighbour:6:2437 MHz:130 Mbit/s:40:WPA2:AA\\:BB\\:CC\\:DD\\:EE\\:02\n")
+        }
+
+        if (a[0] === "networking" && a[1] === "connectivity")
+            return ok(internet() + "\n")
+
+        if (a[0] === "connection" && a[1] === "modify") {
+            if (st.modifyFails)
+                return fail("Error: Failed to modify connection: not authorized", 1)
+            const uuid = a[3]
+            const p = st.profiles[uuid] = st.profiles[uuid] || baseProfile()
+            for (let i = 4; i + 1 < a.length; i += 2)
+                p[a[i]] = a[i + 1]
+            return ok()
+        }
+
+        if (a[0] === "connection" && a[1] === "up") {
+            if (st.upFails)
+                return fail("Error: Connection activation failed: (4) Connection failed.", 4)
+            if (st.active.indexOf(a[3]) < 0)
+                st.active.push(a[3])
+            return ok("Connection successfully activated")
+        }
+
+        if (a[0] === "connection" && a[1] === "down") {
+            st.active = st.active.filter(u => u !== a[3])
+            return ok()
+        }
+
+        if (a[0] === "connection" && a[1] === "delete") {
+            st.connections = st.connections.filter(c => c.uuid !== a[3])
+            st.active = st.active.filter(u => u !== a[3])
+            return ok()
+        }
+
+        if (a[0] === "connection" && a[1] === "add") {
+            const uuid = newUuid()
+            const name = a[a.indexOf("con-name") + 1]
+            st.connections.push({ name: name, uuid: uuid, type: a[3], device: "" })
+            return ok("Connection '" + name + "' (" + uuid + ") successfully added.\n")
+        }
+
+        if (a[0] === "connection" && a[1] === "import") {
+            if (st.importFails)
+                return fail("Error: failed to import 'x': plugin not available", 1)
+            const uuid = newUuid()
+            const file = a[a.length - 1]
+            const name = file.replace(/^.*\//, "").replace(/\.[^.]*$/, "")
+            st.connections.push({ name: name, uuid: uuid, type: a[3], device: "" })
+            return ok("Connection '" + name + "' (" + uuid + ") successfully added.\n")
+        }
+
+        if (a[0] === "device" && a[1] === "wifi" && a[2] === "hotspot") {
+            const uuid = newUuid()
+            st.connections.push({ name: a[a.indexOf("con-name") + 1], uuid: uuid, type: "wifi", device: a[4] })
+            st.active.push(uuid)
+            st.secrets[uuid] = "generated-by-nm"
+            return ok("Device '" + a[4] + "' successfully activated with '" + uuid + "'.\n")
+        }
+
+        return fail("Error: unknown nmcli use in the test: " + a.join(" "), 2)
+    }
+
+    // ---- helpers for checks ---------------------------------------------------------------------------------------
+    function calls() { return FakeSystem.nmCalls.map(c => c.cmd.join(" ")) }
+    function changing() {
+        return FakeSystem.nmCalls.slice(stage.marks).filter(c => c.cmd[0] === "nmcli"
+            && /^(connection (modify|up|down|delete|add|import)|device wifi hotspot)/.test(stage.words(c.cmd)))
+            .map(c => stage.words(c.cmd))
+    }
+    // The nmcli arguments without the global options that do not change what is done.
+    function words(cmd) {
+        const a = cmd.slice(1).filter(x => x !== "--show-secrets")
+        return (a[0] === "-w" ? a.slice(2) : a).join(" ")
+    }
+    function wordsOf(prefix) { return changing().filter(c => c.indexOf(prefix) === 0) }
+
+    // How often a VPN file was taken.
+    property int added: 0
+    property var res: []
+    property int marks: 0
+
+    function report(label, ok, detail) {
+        console.log("RESULT " + JSON.stringify({ label: label, ok: !!ok, detail: detail === undefined ? "" : String(detail) }))
+    }
+
+    function begin() {
+        stage.marks = FakeSystem.nmCalls.length
+    }
+
+    function callsSince() {
+        return FakeSystem.nmCalls.slice(stage.marks).map(c => c.cmd.join(" "))
+    }
+
+    function reset() {
+        FakeSystem.reset()
+        st = freshState()
+        FakeSystem.nmHandler = nmHandler
+    }
+
+    readonly property var steps: [
+        { label: "start: nothing is read until the shell is ready", wait: 150,
+          run: () => { stage.reset() },
+          check: () => ({ ok: FakeSystem.nmCalls.length === 0 && mgr.connections.length === 0, detail: stage.calls().join(" | ") }) },
+
+        { label: "start: when ready it reads the saved connections and which are in use", wait: 300,
+          run: () => { mgr.ready = true },
+          check: () => ({ ok: mgr.connections.length === 5 && mgr.activeIds.length === 2 && mgr.vpns.length === 2 && mgr.available
+              && stage.changing().length === 0, detail: JSON.stringify(mgr.activeIds) + " " + mgr.connections.length }) },
+
+        { label: "start: every command is an argument list run with English output", wait: 50,
+          run: () => {},
+          check: () => ({ ok: FakeSystem.nmCalls.every(c => Array.isArray(c.cmd) && c.cmd[0] === "nmcli" && c.env.LC_ALL === "C.UTF-8" && c.env.LANGUAGE === ""),
+              detail: JSON.stringify(FakeSystem.nmCalls.map(c => c.env)) }) },
+
+        { label: "details: a Wi-Fi connection shows its settings, address, router, DNS and access point", wait: 400,
+          run: () => { mgr.openDetails(stage.uHOME) },
+          check: () => ({ ok: !mgr.details.loading && mgr.details.found && mgr.details.profile.autoconnect === true
+              && mgr.details.profile.ipv4Method === "auto"
+              && mgr.details.live.address === "192.168.1.23" && mgr.details.live.gateway === "192.168.1.1"
+              && mgr.details.live.dns.length === 2 && mgr.details.live.hardwareAddress === "AA:BB:CC:DD:EE:FF"
+              && mgr.details.accessPoint.channel === 36 && mgr.details.accessPoint.band === "5 GHz",
+              detail: JSON.stringify(mgr.details) }) },
+
+        { label: "details: Ethernet has no access point", wait: 400,
+          run: () => { mgr.openDetails(stage.uWIRED) },
+          check: () => ({ ok: mgr.details.found && mgr.details.live !== null && mgr.details.accessPoint === null && mgr.details.kind === "ethernet", detail: JSON.stringify(mgr.details) }) },
+
+        { label: "details: a VPN reads only its own settings (no adapter calls)", wait: 300,
+          run: () => { stage.begin(); mgr.openDetails(stage.uWORKVPN) },
+          check: () => ({ ok: mgr.details.found && mgr.details.live === null && stage.callsSince().every(c => c.indexOf("device") < 0),
+              detail: stage.callsSince().join(" | ") }) },
+
+        { label: "details: a connection that is not saved gives nothing and runs nothing", wait: 100,
+          run: () => { stage.begin(); mgr.openDetails("99999999-9999-9999-9999-999999999999"); mgr.openDetails("x; rm -rf /") },
+          check: () => ({ ok: mgr.details.found === false && stage.callsSince().length === 0, detail: stage.callsSince().join(" | ") }) },
+
+        { label: "details: opening a second row quickly shows the second one", wait: 600,
+          run: () => { stage.begin(); mgr.openDetails(stage.uHOME); mgr.openDetails(stage.uWIRED) },
+          check: () => ({ ok: mgr.details.uuid === stage.uWIRED && mgr.details.kind === "ethernet" && !mgr.details.loading
+              && stage.callsSince().every(c => c.indexOf("wlan0") < 0), detail: JSON.stringify(mgr.details) + stage.callsSince().join(" | ") }) },
+
+        { label: "R75: details: read again, the panel keeps what it shows until the answer is there", wait: 400,
+          run: () => { mgr.openDetails(stage.uWIRED); stage.res = [mgr.details.loading, mgr.details.live !== null && mgr.details.profile !== null]
+                       mgr.openDetails(stage.uHOME); stage.res = stage.res.concat([mgr.details.live === null && mgr.details.profile === null]) },
+          check: () => ({ ok: stage.res.every(r => r === true) && !mgr.details.loading, detail: stage.res.join(",") }) },
+
+        { label: "details: reopening Home for the changes below", wait: 400,
+          run: () => { mgr.openDetails(stage.uHOME) },
+          check: () => ({ ok: mgr.details.found && mgr.details.uuid === stage.uHOME, detail: "" }) },
+
+        { label: "toggle: changing auto-connect only modifies", wait: 400,
+          run: () => { stage.begin(); stage.res = [mgr.applyChanges({ autoconnect: false })] },
+          check: () => ({ ok: stage.res[0] === true && stage.callsSince().filter(c => c.indexOf("connectivity") >= 0 || c.indexOf("connection up") >= 0).length === 0
+              && stage.wordsOf("connection modify uuid " + stage.uHOME + " connection.autoconnect no").length === 1
+              && mgr.details.profile.autoconnect === false && mgr.status === "Saved." && !mgr.statusIsError, detail: stage.callsSince().join(" | ") + " / " + mgr.status }) },
+
+        { label: "toggle: low data mode and priority", wait: 400,
+          run: () => { stage.res = [mgr.applyChanges({ metered: "yes", priority: 10 })] },
+          check: () => ({ ok: mgr.details.profile.metered === "yes" && mgr.details.profile.priority === 10, detail: JSON.stringify(mgr.details.profile) }) },
+
+        { label: "toggle: the private address needs a restart of the connection and keeps the internet check", wait: 500,
+          run: () => { stage.begin(); mgr.applyChanges({ macMode: "random" }) },
+          check: () => ({ ok: stage.callsSince().some(c => c.indexOf("connection up uuid") >= 0) && stage.callsSince().some(c => c.indexOf("connectivity check") >= 0)
+              && mgr.details.profile.macMode === "random", detail: stage.callsSince().join(" | ") }) },
+
+        { label: "ip: a wrong address is refused before any command", wait: 100,
+          run: () => { stage.begin(); stage.res = [
+              mgr.applyChanges({ ipv4: { method: "manual", address: "999.1.1.1", prefix: 24, gateway: "" } }),
+              mgr.applyChanges({ ipv4: { method: "manual", address: "192.168.1.50", prefix: 24, gateway: "10.0.0.1" } }),
+              mgr.applyChanges({ dns: { v4: ["1.1.1.1; reboot"], v6: [] } }),
+              mgr.applyChanges({ nope: 1 }) ] },
+          check: () => ({ ok: stage.res.every(r => r === false) && stage.callsSince().length === 0 && mgr.statusIsError && mgr.status.indexOf("Check the values") === 0 && !mgr.applying,
+              detail: JSON.stringify(stage.res) + stage.callsSince().join(" | ") }) },
+
+        { label: "ip: a working manual address is checked and kept", wait: 700,
+          run: () => { stage.begin(); stage.res = [mgr.applyChanges({ ipv4: { method: "manual", address: "192.168.1.50", prefix: 24, gateway: "192.168.1.1" } })] },
+          check: () => {
+              const c = stage.callsSince()
+              const order = [c.findIndex(x => x.indexOf("connectivity check") >= 0), c.findIndex(x => x.indexOf("connection modify") >= 0),
+                  c.findIndex(x => x.indexOf("connection up") >= 0), c.length - 1 - c.slice().reverse().findIndex(x => x.indexOf("connectivity check") >= 0)]
+              return { ok: stage.res[0] === true && order[0] < order[1] && order[1] < order[2] && order[2] < order[3]
+                  && stage.st.profiles[stage.uHOME]["ipv4.method"] === "manual" && stage.st.profiles[stage.uHOME]["ipv4.addresses"] === "192.168.1.50/24"
+                  && mgr.status === "Saved and applied. The internet works." && !mgr.applying && mgr.details.profile.ipv4Method === "manual", detail: c.join(" | ") + " / " + mgr.status }
+          } },
+
+        { label: "ip: a second change while one is being applied waits and is applied after it (not dropped)", wait: 1400,
+          run: () => { stage.begin(); stage.res = [mgr.applyChanges({ mtu: 1400 }), mgr.applyChanges({ mtu: 1300 })] },
+          check: () => {
+              const mods = stage.wordsOf("connection modify")
+              return { ok: stage.res[0] === true && stage.res[1] === true && mods.length === 2
+                  && mods[0].indexOf("802-11-wireless.mtu 1400") > 0 && mods[1].indexOf("802-11-wireless.mtu 1300") > 0
+                  && stage.st.profiles[stage.uHOME]["802-11-wireless.mtu"] === "1300" && !mgr.applying && mgr.pendingChange === null
+                  && mgr.details.profile.mtu === 1300, detail: stage.changing().join(" | ") }
+          } },
+
+        { label: "pending: a field left just before a button press: both changes are applied, in order", wait: 1400,
+          run: () => { stage.begin(); stage.res = [mgr.applyChanges({ dnsSearch: ["home.lan"] }), mgr.applyChanges({ mtu: 0 })] },
+          check: () => {
+              const mods = stage.wordsOf("connection modify")
+              return { ok: stage.res.every(r => r === true) && mods.length === 2 && mods[0].indexOf("ipv4.dns-search home.lan") > 0
+                  && stage.st.profiles[stage.uHOME]["802-11-wireless.mtu"] === "auto" && stage.st.profiles[stage.uHOME]["ipv4.dns-search"] === "home.lan"
+                  && !mgr.applying, detail: stage.changing().join(" | ") }
+          } },
+
+        { label: "pending: a change made while the panel is being read waits for it", wait: 700,
+          run: () => { stage.begin(); mgr.openDetails(stage.uHOME); stage.res = [mgr.details.loading, mgr.applyChanges({ autoconnect: true })] },
+          check: () => ({ ok: stage.res[0] === true && stage.res[1] === true && stage.wordsOf("connection modify uuid " + stage.uHOME + " connection.autoconnect yes").length === 1
+              && mgr.details.profile.autoconnect === true && !mgr.details.loading, detail: stage.changing().join(" | ") }) },
+
+        { label: "reload: a panel closed while it is read again stays closed", wait: 500,
+          run: () => { stage.begin(); mgr.reloadDetails(); mgr.closeDetails() },
+          check: () => ({ ok: mgr.details.uuid === "" && !mgr.details.loading, detail: JSON.stringify(mgr.details).slice(0, 120) }) },
+
+        { label: "reload: reopening Home", wait: 400,
+          run: () => { mgr.openDetails(stage.uHOME) },
+          check: () => ({ ok: mgr.details.uuid === stage.uHOME && mgr.details.found, detail: "" }) },
+
+        { label: "reload: another panel opened while one is read again stays the one shown", wait: 700,
+          run: () => { mgr.reloadDetails(); mgr.openDetails(stage.uWIRED) },
+          check: () => ({ ok: mgr.details.uuid === stage.uWIRED && mgr.details.kind === "ethernet" && !mgr.details.loading, detail: mgr.details.uuid }) },
+
+        { label: "reload: a closed panel drops a change that was waiting", wait: 900,
+          run: () => {
+              mgr.openDetails(stage.uHOME)
+              stage.res = [mgr.applyChanges({ metered: "no" })]
+              mgr.closeDetails()
+          },
+          check: () => ({ ok: stage.res[0] === true && mgr.pendingChange === null && mgr.details.uuid === "", detail: JSON.stringify(mgr.pendingChange) }) },
+
+        { label: "password: a shown password stays when its own connection is read again", wait: 900,
+          run: () => {
+              stage.st.secrets[stage.uHOME] = "home-pass"
+              mgr.openDetails(stage.uHOME)
+              mgr.showPassword(stage.uHOME)
+              mgr.reloadDetails()
+          },
+          check: () => {
+              const kept = mgr.savedPassword === "home-pass" && mgr.passwordUuid === stage.uHOME && mgr.details.uuid === stage.uHOME
+              mgr.hidePassword()
+              return { ok: kept, detail: mgr.passwordUuid + " " + mgr.details.uuid }
+          } },
+
+        { label: "commands: starting a connection has nmcli's own 40 s limit; reading Wi-Fi details never scans", wait: 50,
+          run: () => {},
+          check: () => {
+              const all = stage.calls()
+              const ups = all.filter(c => c.indexOf("connection up") >= 0 && c.indexOf("nmcli") === 0)
+              const lists = all.filter(c => c.indexOf("device wifi list") >= 0)
+              return { ok: ups.length > 0 && ups.every(c => c.indexOf("nmcli -w 40 connection up uuid ") === 0)
+                  && lists.length > 0 && lists.every(c => c.indexOf("device wifi list --rescan no ifname wlan0") > 0),
+                  detail: ups.slice(0, 2).join(" | ") + " / " + lists.slice(0, 1).join("") }
+          } },
+
+        { label: "ip: an address that breaks the internet is undone automatically", wait: 1200,
+          run: () => { stage.begin(); mgr.applyChanges({ ipv4: { method: "manual", address: "192.168.9.50", prefix: 24, gateway: "192.168.9.9" } }) },
+          check: () => ({ ok: stage.st.profiles[stage.uHOME]["ipv4.addresses"] === "192.168.1.50/24" && stage.st.profiles[stage.uHOME]["ipv4.gateway"] === "192.168.1.1"
+              && mgr.status.indexOf("old ones were restored") > 0 && !mgr.applying && mgr.details.profile.ipv4Address === "192.168.1.50",
+              detail: stage.st.profiles[stage.uHOME]["ipv4.addresses"] + " / " + mgr.status }) },
+
+        { label: "ip: settings that cannot be started are undone too", wait: 900,
+          run: () => { stage.st.upFails = true; stage.begin(); mgr.applyChanges({ ipv4: { method: "manual", address: "192.168.1.60", prefix: 24, gateway: "192.168.1.1" } }) },
+          check: () => { stage.st.upFails = false; return { ok: stage.st.profiles[stage.uHOME]["ipv4.addresses"] === "192.168.1.50/24" && mgr.statusIsError && mgr.status.indexOf("could not be started") > 0 && !mgr.applying,
+              detail: stage.st.profiles[stage.uHOME]["ipv4.addresses"] + " / " + mgr.status } } },
+
+        { label: "ip: when the internet was already down nothing is undone", wait: 900,
+          run: () => { stage.st.connectivity = "none"; stage.begin(); mgr.applyChanges({ ipv4: { method: "manual", address: "192.168.1.61", prefix: 24, gateway: "192.168.1.1" } }) },
+          check: () => ({ ok: stage.st.profiles[stage.uHOME]["ipv4.addresses"] === "192.168.1.61/24" && mgr.status.indexOf("restored") < 0 && mgr.status.indexOf("does not seem to work") > 0,
+              detail: stage.st.profiles[stage.uHOME]["ipv4.addresses"] + " / " + mgr.status }) },
+
+        { label: "ip: when NetworkManager cannot tell, nothing is undone and the person is told", wait: 900,
+          run: () => { stage.st.connectivity = "unknown"; mgr.applyChanges({ ipv4: { method: "manual", address: "192.168.1.62", prefix: 24, gateway: "192.168.1.1" } }) },
+          check: () => ({ ok: stage.st.profiles[stage.uHOME]["ipv4.addresses"] === "192.168.1.62/24" && mgr.status.indexOf("could not be checked") > 0 && mgr.status.indexOf("Back to automatic") > 0,
+              detail: mgr.status }) },
+
+        { label: "ip: Back to automatic needs no check and clears address, DNS, search and MTU", wait: 900,
+          run: () => { stage.st.connectivity = "none"; stage.begin(); stage.res = [mgr.backToAutomatic()] },
+          check: () => { const p = stage.st.profiles[stage.uHOME]; return { ok: stage.res[0] === true && p["ipv4.method"] === "auto" && p["ipv4.addresses"] === "" && p["ipv4.dns"] === "" && p["ipv4.dns-search"] === "" && p["802-11-wireless.mtu"] === "auto"
+              && stage.callsSince().every(c => c.indexOf("connectivity") < 0) && stage.callsSince().some(c => c.indexOf("connection up") >= 0) && mgr.status === "Saved and applied.",
+              detail: JSON.stringify(p) + " / " + mgr.status } } },
+
+        { label: "dns: a chosen DNS is saved, replaces the automatic one and restarts the connection", wait: 900,
+          run: () => { stage.st.connectivity = ""; stage.begin(); mgr.applyChanges({ dns: { v4: ["1.1.1.1", "1.0.0.1"], v6: [] }, dnsSearch: ["lan.example"] }) },
+          check: () => { const p = stage.st.profiles[stage.uHOME]; return { ok: p["ipv4.dns"] === "1.1.1.1 1.0.0.1" && p["ipv4.ignore-auto-dns"] === "yes" && p["ipv4.dns-search"] === "lan.example"
+              && mgr.details.profile.dns4.length === 2, detail: JSON.stringify(p) } } },
+
+        { label: "error: a refused change is reported in plain words and the page can be used again", wait: 500,
+          run: () => { stage.st.modifyFails = true; mgr.applyChanges({ autoconnect: true }) },
+          check: () => { stage.st.modifyFails = false; return { ok: mgr.statusIsError && mgr.status.indexOf("did not allow") >= 0 && !mgr.applying, detail: mgr.status } } },
+
+        { label: "error: after a failure the next change works", wait: 500,
+          run: () => { mgr.applyChanges({ autoconnect: true }) },
+          check: () => ({ ok: !mgr.statusIsError && stage.st.profiles[stage.uHOME]["connection.autoconnect"] === "yes", detail: mgr.status }) },
+
+        { label: "password: Show password reads it, nothing is typed into a command", wait: 300,
+          run: () => { stage.st.secrets[stage.uHOME] = "hunter2-hunter2"; mgr.showPassword(stage.uHOME) },
+          check: () => ({ ok: mgr.savedPassword === "hunter2-hunter2" && mgr.passwordUuid === stage.uHOME && mgr.status.indexOf("hunter2") < 0, detail: mgr.savedPassword }) },
+
+        { label: "password: Copy sends it on standard input, never in a command line", wait: 300,
+          run: () => { mgr.copyPassword() },
+          check: () => ({ ok: stage.st.clipboard === "hunter2-hunter2" && mgr.status === "Password copied."
+              && FakeSystem.nmCalls.every(c => c.cmd.join(" ").indexOf("hunter2") < 0), detail: stage.st.clipboard }) },
+
+        { label: "password: a missing wl-copy is explained", wait: 300,
+          run: () => { stage.st.copyCode = 127; mgr.copyPassword() },
+          check: () => { stage.st.copyCode = 0; return { ok: mgr.statusIsError && mgr.status.indexOf("wl-clipboard") >= 0, detail: mgr.status } } },
+
+        { label: "password: hiding forgets it, and so does opening another connection", wait: 400,
+          run: () => { mgr.hidePassword(); stage.res = [mgr.savedPassword]; mgr.showPassword(stage.uHOME) },
+          check: () => ({ ok: stage.res[0] === "" && mgr.savedPassword === "hunter2-hunter2", detail: "" }) },
+
+        { label: "password: opening another connection clears it", wait: 500,
+          run: () => { mgr.openDetails(stage.uWIRED) },
+          check: () => ({ ok: mgr.savedPassword === "" && mgr.passwordUuid === "", detail: mgr.savedPassword }) },
+
+        { label: "password: an open network has none and says so", wait: 300,
+          run: () => { mgr.showPassword(stage.uCAFE) },
+          check: () => ({ ok: mgr.savedPassword === "" && mgr.statusIsError && mgr.status.indexOf("No password is saved") === 0, detail: mgr.status }) },
+
+        { label: "connect: a saved VPN starts and shows as active", wait: 500,
+          run: () => { stage.begin(); mgr.connectTo(stage.uWORKVPN) },
+          check: () => ({ ok: mgr.vpns.find(v => v.uuid === stage.uWORKVPN).active === true && mgr.status === "Connected.", detail: JSON.stringify(mgr.vpns) }) },
+
+        { label: "connect: disconnect stops it", wait: 500,
+          run: () => { mgr.disconnectFrom(stage.uWORKVPN) },
+          check: () => ({ ok: mgr.vpns.find(v => v.uuid === stage.uWORKVPN).active === false && mgr.status === "Disconnected.", detail: JSON.stringify(mgr.vpns) }) },
+
+        { label: "connect: a VPN that fails to start is explained", wait: 500,
+          run: () => { stage.st.upFails = true; mgr.connectTo(stage.uWG) },
+          check: () => { stage.st.upFails = false; return { ok: mgr.statusIsError && mgr.status === "The connection could not be started.", detail: mgr.status } } },
+
+        { label: "connect: values that are not UUIDs run nothing", wait: 100,
+          run: () => { stage.begin(); stage.res = [mgr.connectTo("home"), mgr.disconnectFrom("x y"), mgr.forget("--help"), mgr.showPassword("a")] },
+          check: () => ({ ok: stage.res.every(r => r === false) && stage.callsSince().length === 0, detail: stage.callsSince().join(" | ") }) },
+
+        { label: "forget: deleting a saved connection removes it and closes its details", wait: 500,
+          run: () => { mgr.openDetails(stage.uCAFE) },
+          check: () => ({ ok: mgr.details.uuid === stage.uCAFE, detail: "" }) },
+
+        { label: "forget: the connection is gone afterwards", wait: 500,
+          run: () => { mgr.forget(stage.uCAFE) },
+          check: () => ({ ok: mgr.connectionFor(stage.uCAFE) === null && mgr.details.uuid === "" && mgr.status === "Removed.", detail: JSON.stringify(mgr.details) }) },
+
+        { label: "hidden: a secured network is added without the password in the command", wait: 800,
+          run: () => { stage.begin(); stage.res = [mgr.joinHidden("Secret Lab", true, "correct-horse", "wlan0")] },
+          check: () => {
+              const added = stage.callsSince().find(c => c.indexOf("connection add") >= 0) || ""
+              return { ok: stage.res[0] === true && added.indexOf("wifi.hidden yes") > 0 && added.indexOf("ssid Secret Lab") > 0 && added.indexOf("correct-horse") < 0
+                  && stage.st.lastPasswordUp.line === "correct-horse" && mgr.connections.some(c => c.name === "Secret Lab")
+                  && FakeSystem.nmCalls.every(c => c.cmd.join(" ").indexOf("correct-horse") < 0)
+                  && mgr.status === "Connected to Secret Lab." && !mgr.applying, detail: stage.callsSince().join(" | ") + " / " + mgr.status }
+          } },
+
+        { label: "hidden: a wrong password removes the half-made connection and says so", wait: 1000,
+          run: () => { stage.begin(); mgr.joinHidden("Other Lab", true, "wrong-password", "") },
+          check: () => ({ ok: !mgr.connections.some(c => c.name === "Other Lab") && mgr.statusIsError && !mgr.applying
+              && stage.callsSince().some(c => c.indexOf("connection delete uuid") >= 0), detail: mgr.status + " / " + stage.callsSince().join(" | ") }) },
+
+        { label: "hidden: an open network is started without a password", wait: 800,
+          run: () => { stage.begin(); mgr.joinHidden("Open Lab", false, "", "") },
+          check: () => ({ ok: mgr.connections.some(c => c.name === "Open Lab") && stage.callsSince().some(c => /connection up uuid bbbbbbbb/.test(c)) && stage.callsSince().every(c => c.indexOf("passwd-file") < 0), detail: stage.callsSince().join(" | ") }) },
+
+        { label: "hidden: bad names and short passwords are refused before any command", wait: 100,
+          run: () => { stage.begin(); stage.res = [mgr.joinHidden("", true, "12345678", ""), mgr.joinHidden("x".repeat(40), true, "12345678", ""),
+              mgr.joinHidden("Lab", true, "short", ""), mgr.joinHidden("Lab", true, "12345678\nreboot", ""), mgr.joinHidden("Lab", false, "", "wlan0; reboot")] },
+          check: () => ({ ok: stage.res.every(r => r === false) && stage.callsSince().length === 0 && mgr.statusIsError, detail: JSON.stringify(stage.res) + mgr.status }) },
+
+        { label: "hotspot: starts with the fixed name, the password is made by NetworkManager", wait: 700,
+          run: () => { stage.begin(); stage.res = [mgr.startHotspot("My Hotspot", "wlan0")] },
+          check: () => {
+              const c = stage.callsSince().find(x => x.indexOf("hotspot") >= 0) || ""
+              return { ok: stage.res[0] === true && c.indexOf("con-name DynoShell Hotspot") > 0 && c.indexOf("password") < 0 && mgr.hotspotActive && mgr.status === "Hotspot started.", detail: c + " / " + mgr.status }
+          } },
+
+        { label: "hotspot: its password can be shown", wait: 300,
+          run: () => { mgr.showPassword(mgr.hotspotUuid) },
+          check: () => ({ ok: mgr.savedPassword === "generated-by-nm", detail: mgr.savedPassword }) },
+
+        { label: "hotspot: stopping turns it off", wait: 500,
+          run: () => { mgr.stopHotspot() },
+          check: () => ({ ok: !mgr.hotspotActive && mgr.hotspotUuid !== "", detail: JSON.stringify(mgr.activeIds) }) },
+
+        { label: "hotspot: a name that is too long or a missing adapter is refused", wait: 100,
+          run: () => { stage.begin(); stage.res = [mgr.startHotspot("x".repeat(40), "wlan0"), mgr.startHotspot("Name", ""), mgr.startHotspot("Name", "-x")] },
+          check: () => ({ ok: stage.res.every(r => r === false) && stage.callsSince().length === 0, detail: stage.callsSince().join(" | ") }) },
+
+        { label: "vpn: a WireGuard file is imported and listed", wait: 600,
+          run: () => { stage.begin(); stage.added = 0; stage.res = [mgr.importVpn("wireguard", "/home/me/office.conf", () => stage.added++)] },
+          check: () => ({ ok: stage.res[0] === true && stage.callsSince().some(c => c === "nmcli connection import type wireguard file /home/me/office.conf")
+              && mgr.vpns.some(v => v.name === "office") && mgr.status === "VPN added." && stage.added === 1, detail: stage.callsSince().join(" | ") }) },
+
+        { label: "vpn: a file the system cannot import is explained", wait: 500,
+          run: () => { stage.st.importFails = true; mgr.importVpn("openvpn", "/home/me/work.ovpn", () => stage.added++) },
+          check: () => { stage.st.importFails = false; return { ok: mgr.statusIsError && mgr.status.indexOf("program for this kind of VPN") >= 0 && !mgr.applying && stage.added === 1, detail: mgr.status + stage.added } } },
+
+        { label: "vpn: a path that is not a full path, or a wrong kind, runs nothing", wait: 100,
+          run: () => { stage.begin(); stage.res = [mgr.importVpn("wireguard", "office.conf"), mgr.importVpn("wireguard", ""), mgr.importVpn("ipsec", "/a/b.conf")] },
+          check: () => ({ ok: stage.res.every(r => r === false) && stage.callsSince().length === 0, detail: stage.callsSince().join(" | ") }) },
+
+        { label: "queue: commands never run at the same time", wait: 200,
+          run: () => {},
+          check: () => ({ ok: FakeSystem.nmMaxRunning === 1, detail: String(FakeSystem.nmMaxRunning) }) },
+
+        { label: "timeout: a command that never answers is given up and the queue keeps going", wait: 1500,
+          run: () => { stage.st.listHangs = true; mgr.refresh() },
+          check: () => ({ ok: mgr.status.indexOf("did not answer in time") >= 0 && mgr.statusIsError && !mgr.busy, detail: mgr.status + " busy=" + mgr.busy }) },
+
+        { label: "timeout: afterwards a normal call works and the stopped program is not counted", wait: 600,
+          run: () => { stage.st.listHangs = false; stage.res = [FakeSystem.nmRunning]; mgr.refresh() },
+          check: () => ({ ok: stage.res[0] === 0 && mgr.connections.length > 0 && !mgr.busy && FakeSystem.nmMaxRunning === 1, detail: "running=" + stage.res[0] + " max=" + FakeSystem.nmMaxRunning }) },
+
+        { label: "missing: no nmcli is reported once and the page is marked unavailable", wait: 500,
+          run: () => { FakeSystem.nmMissing = true; mgr.refresh() },
+          check: () => ({ ok: mgr.available === false && mgr.statusIsError && mgr.status.indexOf("nmcli program was not found") >= 0 && !mgr.busy, detail: mgr.status }) },
+
+        { label: "missing: it recovers when nmcli is there again", wait: 500,
+          run: () => { FakeSystem.nmMissing = false; mgr.refresh() },
+          check: () => ({ ok: mgr.available === true && mgr.connections.length > 0, detail: String(mgr.available) }) }
+    ]
+
+    property int index: -1
+    property bool checking: false
+    property int waited: 0
+    property int stable: 0
+
+    // A step is checked when the manager has been idle for a short while, or after `wait` at the most.
+    Timer { id: pump; interval: 25; repeat: true; onTriggered: stage.advance() }
+
+    function advance() {
+        const step = steps[index]
+        if (!checking) {
+            try { step.run() } catch (e) { report(step.label, false, "run threw: " + e) }
+            checking = true
+            waited = 0
+            stable = 0
+            return
+        }
+        waited += 25
+        stable = (!mgr.busy && !mgr.applying) ? stable + 1 : 0
+        if (waited < 100 || (stable < 4 && waited < (step.wait || 100)))
+            return
+        checking = false
+        try {
+            const r = step.check()
+            report(step.label, r.ok, r.detail)
+        } catch (e) {
+            report(step.label, false, "check threw: " + e)
+        }
+        next()
+    }
+
+    function next() {
+        index++
+        if (index >= steps.length) { pump.stop(); console.log("HARNESS_DONE"); finished(); return }
+    }
+
+    Component.onCompleted: { index = 0; pump.start() }
+}

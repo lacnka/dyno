@@ -1,0 +1,14 @@
+[
+  {"name": "initial", "actions": ["cfg:moduleCloseDelay=600000"]},
+  {"name": "set-reduced", "actions": ["pref:reducedMotion=true"]},
+  {"name": "module-open", "actions": ["open"]},
+  {"name": "open:dashboard", "actions": ["req:dashboard"]},
+  {"name": "toggle-off:dashboard", "actions": ["req:dashboard"]},
+  {"name": "open:spotlight", "actions": ["req:spotlight"]},
+  {"name": "toggle-off:spotlight", "actions": ["req:spotlight"]},
+  {"name": "open:calendar-clock", "actions": ["req:calendar-clock"]},
+  {"name": "toggle-off:calendar-clock", "actions": ["req:calendar-clock"]},
+  {"name": "open:weather", "actions": ["req:weather"]},
+  {"name": "toggle-off:weather", "actions": ["req:weather"]},
+  {"name": "close", "actions": ["close"]}
+]

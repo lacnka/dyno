@@ -1,0 +1,28 @@
+# Local runtime/debug output
+*.log
+*.qslog
+*.core
+core.*
+
+# Build and package output
+build/
+dist/
+*.zip
+*.tar.gz
+
+# Editor and OS files
+.DS_Store
+.idea/
+.vscode/
+
+# User preferences are written at runtime by the shell (Settings window).
+# They are per-user state, not source; scripts/install.sh carries them over.
+/settings.json
+
+# Python / test tooling output
+__pycache__/
+*.pyc
+
+# Release archives (scripts/package.sh)
+*.tar.xz
+*.sha256

@@ -1,0 +1,298 @@
+import QtQuick
+import Quickshell.Io
+import "project/components/services"
+import "project/components/wallpaper"
+
+// Drives the REAL WallpaperManager and WallpaperView (Settings > Wallpaper)
+// against the fake system, with real picture files in WORK_DIR.
+Item {
+    id: stage
+    signal finished()
+    width: 400
+    height: 250
+
+    readonly property string dir: "WORK_DIR"
+
+    WallpaperManager {
+        id: mgr
+        folder: stage.dir
+    }
+
+    WallpaperView {
+        id: view
+        width: 400
+        height: 250
+        pixelRatio: 2
+        animate: true
+    }
+
+    property int mark: 0
+    property var res: []
+    function since(prefix) { return FakeSystem.log.slice(stage.mark).filter(l => l.indexOf(prefix) === 0) }
+
+    function check(label, ok, detail) {
+        console.log("RESULT " + JSON.stringify({ label: label, ok: !!ok, detail: detail === undefined ? "" : String(detail) }))
+    }
+
+    readonly property var steps: [
+        { label: "off and the page closed: nothing runs", run: () => {
+        }, wait: 200, check: () => {
+            stage.check("with the wallpaper off and the page closed nothing runs", FakeSystem.log.length === 0 && !mgr.slideshow.running, FakeSystem.log.join(",")) } },
+
+        { label: "the page opens: the folder is listed once and other programs are looked for once", run: () => {
+            FakeSystem.findOutput = [stage.dir + "/b-red.png", stage.dir + "/a-blue.png", stage.dir + "/notes.txt", stage.dir + "/c-green.png"].join("\n") + "\n"
+            FakeSystem.wallpaperTools = ["swww-daemon"]
+            mgr.browsing = true
+        }, wait: 300, check: () => {
+            const find = FakeSystem.log.filter(l => l.indexOf("find ") === 0)
+            stage.check("the page opens: the folder and the folders inside it are listed once (pictures only, by name, links followed) and other wallpaper programs are looked for once",
+                find.length === 1 && find[0].indexOf("find -L " + stage.dir + "/ -maxdepth 4 -type f") === 0
+                && mgr.images.length === 3 && mgr.images[0].endsWith("a-blue.png") && mgr.listProblem === ""
+                && FakeSystem.log.filter(l => l.indexOf("pgrep -l -x") === 0).length === 1 && mgr.others.join() === "swww-daemon",
+                JSON.stringify(mgr.images) + " | " + FakeSystem.log.join(",")) } },
+
+        { label: "Stop swww-daemon stops it and looks again", run: () => {
+            stage.mark = FakeSystem.log.length
+            stage.res = [mgr.stopOther("swww-daemon"), mgr.stopOther("Hyprland")]
+        }, wait: 300, check: () => {
+            stage.check("stopping another wallpaper program runs pkill for it only (never for anything else) and looks again",
+                stage.res[0] === true && stage.res[1] === false && stage.since("pkill -x swww-daemon").length === 1
+                && stage.since("pkill").length === 1 && mgr.others.length === 0, FakeSystem.log.slice(stage.mark).join(",")) } },
+
+        { label: "an empty folder says so", run: () => {
+            FakeSystem.findOutput = ""
+            mgr.list()
+        }, wait: 200, check: () => {
+            stage.check("an empty folder says there are no pictures", mgr.images.length === 0 && mgr.listProblem.indexOf("No pictures") === 0, mgr.listProblem) } },
+
+        { label: "a relative folder is refused without running find", run: () => {
+            stage.mark = FakeSystem.log.length
+            mgr.folder = "Pictures"
+        }, wait: 200, check: () => {
+            const ok = stage.since("find").length === 0 && mgr.listProblem.indexOf("full folder path") >= 0
+            mgr.folder = stage.dir
+            stage.check("a folder that is not a full path is refused without running find", ok, mgr.listProblem) } },
+
+        { label: "per screen, slideshow and common pictures", run: () => {
+            FakeSystem.findOutput = [stage.dir + "/a-blue.png", stage.dir + "/b-red.png", stage.dir + "/c-green.png"].join("\n")
+            mgr.list()
+        } },
+
+        { label: "... which picture each screen shows", wait: 300, check: () => {
+            mgr.path = stage.dir + "/a-blue.png"
+            mgr.perScreenText = JSON.stringify({ "DP-1": stage.dir + "/c-green.png" })
+            const own = mgr.pathFor("DP-1"), common = mgr.pathFor("eDP-1")
+            mgr.turnedOn = true
+            mgr.clock = () => new Date(1970, 0, 1).getTime() + 10
+            mgr.slideshowMinutes = 5
+            const first = mgr.pathFor("eDP-1")
+            const timerOn = mgr.slideshow.running && mgr.slideshow.interval === 300000
+            mgr.nextPicture()
+            const slide = mgr.pathFor("eDP-1")
+            mgr.slideshowMinutes = 0
+            stage.check("a screen's own picture wins, then the slideshow's, then the common one; the slideshow timer runs only while on",
+                own.endsWith("c-green.png") && common.endsWith("a-blue.png") && timerOn && first.endsWith("a-blue.png") && slide.endsWith("b-red.png")
+                && !mgr.slideshow.running && mgr.pathFor("eDP-1").endsWith("a-blue.png"),
+                [own, common, timerOn, slide].join(",")) } },
+
+        // R75: "every day" never changed for a computer that is switched off at night.
+        { label: "... a picture for each day", check: () => {
+            const day = n => new Date(2026, 3, 1 + n, 8, 30).getTime()
+            const shown = []
+            for (let n = 0; n < 3; ++n) {
+                mgr.clock = () => day(n)
+                mgr.slideshowMinutes = 1440
+                shown.push(mgr.pathFor("eDP-1").split("/").pop())
+                mgr.slideshowMinutes = 0
+            }
+            mgr.clock = () => day(2)
+            mgr.slideshowMinutes = 1440
+            const morning = mgr.slideshowPath
+            const looks = mgr.slideshow.interval
+            mgr.tick()
+            const later = mgr.slideshowPath
+            mgr.clock = () => day(3) - 8.5 * 3600000 + 1000
+            mgr.tick()
+            const afterMidnight = mgr.slideshowPath
+            mgr.slideshowMinutes = 0
+            stage.check("a picture for each day: another one after every start, and at midnight, also after sleep",
+                shown.slice().sort().join() === "a-blue.png,b-red.png,c-green.png" && later === morning && afterMidnight !== morning && looks <= 300000,
+                [shown.join(), morning, later, afterMidnight].join(" ")) } },
+
+        { label: "... shuffle and pause on battery", check: () => {
+            mgr.slideshowMinutes = 5
+            mgr.shuffle = true
+            const seen = {}
+            mgr.slideshowPath = stage.dir + "/a-blue.png"
+            for (let k = 0; k < 40; ++k) {
+                const before = mgr.slideshowPath
+                mgr.nextPicture()
+                if (mgr.slideshowPath === before)
+                    seen.repeat = true
+                seen[mgr.slideshowPath.split("/").pop()] = true
+            }
+            mgr.shuffle = false
+            const runsOnMains = mgr.slideshow.running
+            mgr.runningOnBattery = true
+            const runsOnBatteryNotPaused = mgr.slideshow.running
+            mgr.pauseOnBattery = true
+            const pausedOnBattery = !mgr.slideshow.running
+            mgr.runningOnBattery = false
+            const backOnMains = mgr.slideshow.running
+            mgr.pauseOnBattery = false
+            mgr.slideshowMinutes = 0
+            stage.check("shuffle never shows the same picture twice in a row and reaches every picture; "
+                + "'pause on battery' stops the timer only while on battery",
+                !seen.repeat && seen["a-blue.png"] && seen["b-red.png"] && seen["c-green.png"]
+                && runsOnMains && runsOnBatteryNotPaused && pausedOnBattery && backOnMains,
+                JSON.stringify(seen) + "," + [runsOnMains, runsOnBatteryNotPaused, pausedOnBattery, backOnMains].join(",")) } },
+
+        { label: "no folder set: the usual one is found by itself", run: () => {
+            stage.mark = FakeSystem.log.length
+            mgr.home = "/home/me"
+            FakeSystem.files["/home/me/.config/user-dirs.dirs"] = 'XDG_DESKTOP_DIR="$HOME/Desktop"\nXDG_PICTURES_DIR="$HOME/Gambar"\n'
+            FakeSystem.findDirs = ["/home/me/Wallpapers", "/home/me/Gambar/wallpapers", "/home/me/Pictures"]
+            mgr.guessFolder()
+        }, wait: 300, check: () => {
+            const asked = stage.since("find -L /home/me/Gambar/Wallpapers")
+            stage.check("with no folder set, the Pictures folder of user-dirs.dirs is read and the first usual wallpaper folder that exists is found, with one find",
+                mgr.guessedFolder === "/home/me/Gambar/wallpapers" && mgr.guessed && asked.length === 1 && stage.since("find").length === 1
+                && stage.since("cat -- /home/me/.config/user-dirs.dirs").length === 1,
+                mgr.guessedFolder + " | " + FakeSystem.log.slice(stage.mark).join(",")) } },
+
+        { label: "no user-dirs.dirs and no usual folder: nothing is guessed", run: () => {
+            delete FakeSystem.files["/home/me/.config/user-dirs.dirs"]
+            FakeSystem.findDirs = []
+            mgr.guessed = false
+            mgr.guessFolder()
+        }, wait: 300, check: () => {
+            stage.check("with no usual folder nothing is guessed", mgr.guessedFolder === "" && mgr.guessed, mgr.guessedFolder)
+            mgr.home = "/tmp" } },
+
+        { label: "the view decodes the picture at the screen's pixels", run: () => {
+            view.path = stage.dir + "/a-blue.png"
+        }, wait: 600, check: () => {
+            const f = view.front
+            stage.check("the view decodes the picture once, at the screen's pixels (400×250 at ratio 2), uncached and in the background",
+                f.status === Image.Ready && f.sourceSize.width === 800 && f.sourceSize.height === 500 && f.cache === false && f.asynchronous
+                && view.back.source.toString() === "" && view.problem === "",
+                f.status + " " + f.sourceSize.width + "x" + f.sourceSize.height) } },
+
+        { label: "a new picture fades in and the old one is let go", run: () => {
+            stage.res = [view.frontIsA]
+            view.path = stage.dir + "/b-red.png"
+        }, wait: 900, check: () => {
+            stage.check("a new picture fades in over the old one; the old one is then let go",
+                view.frontIsA !== stage.res[0] && view.front.status === Image.Ready && view.front.opacity === 1
+                && view.back.source.toString() === "" && view.back.opacity === 0 && view.front.source.toString().endsWith("b-red.png"),
+                view.front.source + " / " + view.back.source) } },
+
+        { label: "a broken picture keeps the old one and says why", run: () => {
+            view.path = stage.dir + "/broken.png"
+        }, wait: 500, check: () => {
+            stage.check("a picture that cannot be loaded keeps the old one and says why",
+                view.problem.indexOf("The picture could not be loaded") === 0 && view.front.source.toString().endsWith("b-red.png") && view.front.opacity === 1,
+                view.problem + " | " + view.front.source + " " + view.front.opacity + " " + view.frontIsA) } },
+
+        { label: "centre and tile show the picture at its own size", run: () => {
+            view.fillName = "center"
+        }, wait: 500, check: () => {
+            const f = view.front, centred = [f.status, f.sourceSize.width, f.sourceSize.height, f.fillMode]
+            const drawn = [f.width * f.scale, f.height * f.scale, f.scale].join()
+            view.fillName = "fill"
+            // R75: at ratio 2 it was drawn twice as big.
+            stage.check("... and one of its pixels is one pixel of the screen (ratio 2)", drawn === "400,250,0.5" && f.scale === 1, drawn + " " + f.scale)
+            stage.check("centre decodes the picture at its own size (1600×1000), not stretched to the screen",
+                centred[0] === Image.Ready && centred[1] === 1600 && centred[2] === 1000 && centred[3] === Image.Pad, centred.join(",")) } },
+
+        { label: "parallax: the picture is larger than the screen", run: () => {
+            view.parallaxAmount = 10
+        }, wait: 500, check: () => {
+            const f = view.front
+            stage.check("parallax 10 %: the picture box is 10 % wider, decoded at that size, cut at the screen's edge, at workspace 1's end",
+                view.slideItem.width === 440 && view.slideItem.height === 250 && view.slideItem.x === 0 && view.clip
+                && f.status === Image.Ready && f.sourceSize.width === 880 && f.sourceSize.height === 500,
+                view.slideItem.width + " " + view.slideItem.x + " " + f.sourceSize.width) } },
+
+        // R75: the background colour flashed while the picture was read again at its new size.
+        { label: "a new size keeps the picture", run: () => {
+            stage.res = []
+            view.parallaxAmount = 12
+            stage.res.push(view.front.status)
+            view.grabToImage(result => result.saveToFile(stage.dir + "/../during.png"))
+        }, wait: 700, check: () => {
+            stage.check("while it is read again for a new size, the picture stays", stage.res[0] === Image.Loading && view.front.retainWhileLoading && view.front.status === Image.Ready, stage.res.join())
+            view.parallaxAmount = 10 } },
+        { label: "settled", wait: 500, check: () => {} },
+
+        { label: "parallax: a workspace change slides once", run: () => {
+            view.parallaxPosition = 1
+            stage.res = [view.slideItem.x]
+        }, wait: 150, check: () => {
+            stage.res.push(view.slideItem.x)
+        } },
+        { label: "parallax: ... and stops at the far end", wait: 900, check: () => {
+            stage.check("the last workspace slides the picture to the far end, animated (not at once), and it stops there",
+                stage.res[0] === 0 && stage.res[1] < 0 && stage.res[1] > -40 && view.slideItem.x === -40, stage.res.join(",") + "," + view.slideItem.x) } },
+
+        { label: "parallax: no animation when motion is off; vertical; off", run: () => {
+            view.animate = false
+            view.parallaxPosition = 0.5
+            stage.res = [view.slideItem.x]
+            view.parallaxDirection = "vertical"
+            stage.res.push(view.slideItem.y, view.slideItem.height, view.slideItem.width)
+            view.parallaxAmount = 0
+            stage.res.push(view.slideItem.x, view.slideItem.y, view.slideItem.width, view.slideItem.height, view.clip)
+            view.parallaxDirection = "horizontal"
+            view.parallaxPosition = 0
+            view.animate = true
+        }, wait: 100, check: () => {
+            stage.check("with motion off it moves at once; up and down slides vertically; off fills the screen exactly again",
+                stage.res.join(",") === "-20,-13,275,400,0,0,400,250,false", stage.res.join(",")) } },
+
+        { label: "a path with ~", check: () => {
+            const was = mgr.path, home = mgr.home
+            mgr.home = "/home/me"
+            mgr.path = "~/Pictures/x.png"
+            const found = mgr.pathFor("eDP-1")
+            mgr.path = was
+            mgr.home = home
+            stage.check("a picture written with ~ in settings.json is found", found === "/home/me/Pictures/x.png", found) } },
+
+        { label: "no picture: only the colour", run: () => {
+            view.path = ""
+        }, wait: 200, check: () => {
+            stage.check("with no picture only the colour is drawn and nothing is kept in memory",
+                view.front.source.toString() === "" && view.back.source.toString() === "" && view.problem === "", view.front.source) } }
+    ]
+
+    property int index: -1
+    property bool phaseCheck: false
+
+    Timer {
+        id: pump
+        interval: 40
+        onTriggered: stage.advance()
+    }
+
+    function advance() {
+        const step = steps[index]
+        if (!phaseCheck) {
+            try { if (step.run) step.run() } catch (e) { check(step.label, false, "run threw: " + e) }
+            if (step.check) { phaseCheck = true; pump.interval = step.wait || 40; pump.start(); return }
+        } else {
+            try { step.check() } catch (e) { check(step.label, false, "check threw: " + e) }
+            phaseCheck = false
+        }
+        next()
+    }
+
+    function next() {
+        index++
+        pump.interval = 40
+        if (index >= steps.length) { console.log("HARNESS_DONE"); finished(); return }
+        pump.start()
+    }
+
+    Component.onCompleted: { FakeSystem.reset(); Qt.callLater(next) }
+}

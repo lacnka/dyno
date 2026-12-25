@@ -1,0 +1,271 @@
+import QtQuick
+import Quickshell.Io
+import Quickshell.Hyprland
+import "project/components/services"
+
+// Drives the REAL InputManager layout functions (add, remove, move) against a
+// fake system. The layout list is set directly, as `hyprctl getoption` would.
+Item {
+    id: stage
+    signal finished()
+
+    InputManager {
+        id: mgr
+        settings: QtObject { property var keyboardLayoutCodes: ({ english: "EN" }); property bool hyprlandOurs: false }
+        configDirectory: "/cfg"
+    }
+
+    readonly property string luaPath: "/cfg/input.lua"
+    function file() { return FakeSystem.files[luaPath] || "" }
+    function writes() { return FakeSystem.log.filter(l => l.indexOf("input.lua.tmp") >= 0) }
+
+    readonly property string rulesXml: '<xkbConfigRegistry><layoutList>'
+        + '<layout><configItem><name>us</name><shortDescription>en</shortDescription><description>English (US)</description></configItem>'
+        + '<variantList><variant><configItem><name>intl</name><description>English (US, intl., with dead keys)</description></configItem></variant></variantList></layout>'
+        + '<layout><configItem><name>de</name><shortDescription>de</shortDescription><description>German</description></configItem>'
+        + '<variantList><variant><configItem><name>nodeadkeys</name><description>German (no dead keys)</description></configItem></variant></variantList></layout>'
+        + '<layout><configItem><name>ch</name><shortDescription>de</shortDescription><description>German (Switzerland)</description></configItem>'
+        + '<variantList><variant><configItem><name>fr</name><description>French (Switzerland)</description></configItem></variant></variantList></layout>'
+        + '</layoutList></xkbConfigRegistry>'
+
+    // A keyboard with two layouts, like Hyprland's.
+    property int layout: 0
+    property int silent: 0
+    property var switches: []
+
+    // cliphist: which arguments it knows, and what it lists.
+    property bool oldCliphist: false
+    property string history: ""
+    property var lists: []
+
+    function handle(cmd) {
+        if (cmd[0] === "cliphist" && cmd[1] === "list") {
+            stage.lists = stage.lists.concat([cmd.length])
+            return stage.oldCliphist && cmd.length > 2 ? { code: 2, out: "" } : { code: 0, out: stage.history }
+        }
+        if (cmd[0] !== "hyprctl")
+            return null
+        if (stage.silent > 0 && (cmd[1] === "getoption" || cmd[1] === "devices")) {
+            stage.silent--
+            return { code: 6, out: "" }
+        }
+        if (cmd[1] === "devices")
+            return { code: 0, out: JSON.stringify({ keyboards: [{ name: "fake-keyboard", main: true, active_keymap: stage.keymap() }] }) }
+        if (cmd[1] !== "switchxkblayout")
+            return null
+        stage.switches = stage.switches.concat([Number(cmd[3])])
+        stage.setLayout(Number(cmd[3]))
+        return { code: 0, out: "ok" }
+    }
+    function keymap() { return stage.layout === 0 ? "English (US)" : "German" }
+    function setLayout(index) {
+        stage.layout = index
+        const keymap = stage.keymap()
+        Qt.callLater(() => Hyprland.rawEvent({ name: "activelayout", data: "fake-keyboard," + keymap }))
+    }
+    function focusWindow(window) { Hyprland.rawEvent({ name: "activewindowv2", data: window }) }
+
+    property var res: []
+    property int marks: 0
+
+    function report(label, ok, detail) {
+        console.log("RESULT " + JSON.stringify({ label: label, ok: !!ok, detail: detail === undefined ? "" : String(detail) }))
+    }
+
+    readonly property var steps: [
+        { label: "add: a new layout is written to input.lua", wait: 300,
+          run: () => { mgr.configuredLayouts = ["us", "id"]; stage.res = [mgr.addKeyboardLayout("de")] },
+          check: () => ({ ok: stage.res[0] === true && stage.file().indexOf('"us,id,de"') >= 0 && mgr.layoutUpdateMessage.indexOf("Layout added.") === 0 && !mgr.layoutConfigBusy,
+              detail: stage.file() + " / " + mgr.layoutUpdateMessage }) },
+
+        { label: "add: a layout that is already there is refused", wait: 100,
+          run: () => { stage.marks = stage.writes().length; stage.res = [mgr.addKeyboardLayout("id")] },
+          check: () => ({ ok: stage.res[0] === false && stage.writes().length === stage.marks && mgr.layoutUpdateMessage === "Layout already added", detail: mgr.layoutUpdateMessage }) },
+
+        { label: "remove: the layout is taken out of the list", wait: 300,
+          run: () => { mgr.configuredLayouts = ["us", "id", "de"]; stage.res = [mgr.removeKeyboardLayout("id")] },
+          check: () => ({ ok: stage.res[0] === true && stage.file().indexOf('"us,de"') >= 0 && stage.file().indexOf("id") < 0 && mgr.layoutUpdateMessage.indexOf("Layout removed.") === 0,
+              detail: stage.file() }) },
+
+        { label: "remove: the last layout cannot be removed", wait: 100,
+          run: () => { mgr.configuredLayouts = ["us"]; stage.marks = stage.writes().length; stage.res = [mgr.removeKeyboardLayout("us")] },
+          check: () => ({ ok: stage.res[0] === false && stage.writes().length === stage.marks && mgr.layoutUpdateMessage === "At least one layout is needed", detail: mgr.layoutUpdateMessage }) },
+
+        { label: "remove: a layout that is not configured is refused", wait: 100,
+          run: () => { mgr.configuredLayouts = ["us", "id"]; stage.marks = stage.writes().length; stage.res = [mgr.removeKeyboardLayout("fr"), mgr.removeKeyboardLayout("us; rm -rf /")] },
+          check: () => ({ ok: stage.res.every(r => r === false) && stage.writes().length === stage.marks, detail: JSON.stringify(stage.res) }) },
+
+        { label: "move to: a dragged layout lands at its new place in one write", wait: 300,
+          run: () => { mgr.configuredLayouts = ["us", "id", "de", "fr"]; stage.marks = stage.writes().length; stage.res = [mgr.moveKeyboardLayoutTo("us", 2)] },
+          check: () => ({ ok: stage.res[0] === true && stage.file().indexOf('"id,de,us,fr"') >= 0 && stage.writes().length === stage.marks + 1 && mgr.layoutUpdateMessage.indexOf("Layout order changed.") === 0, detail: stage.file() }) },
+
+        { label: "move to: the same place, past the ends or an unknown layout is refused", wait: 100,
+          run: () => { mgr.configuredLayouts = ["us", "id", "de"]; stage.marks = stage.writes().length; stage.res = [mgr.moveKeyboardLayoutTo("id", 1), mgr.moveKeyboardLayoutTo("us", 3), mgr.moveKeyboardLayoutTo("us", -1), mgr.moveKeyboardLayoutTo("zz", 0), mgr.moveKeyboardLayoutTo("us", "x")] },
+          check: () => ({ ok: stage.res.every(r => r === false) && stage.writes().length === stage.marks, detail: JSON.stringify(stage.res) }) },
+
+        { label: "a second change while one is running is refused", wait: 300,
+          run: () => { mgr.configuredLayouts = ["us", "id", "de"]; stage.res = [mgr.removeKeyboardLayout("de"), mgr.removeKeyboardLayout("id"), mgr.moveKeyboardLayoutTo("us", 1)] },
+          check: () => ({ ok: stage.res[0] === true && stage.res[1] === false && stage.res[2] === false && stage.file().indexOf('"us,id"') >= 0, detail: JSON.stringify(stage.res) + stage.file() }) },
+
+        { label: "a failing write is reported and unlocks the page", wait: 300,
+          run: () => { FakeSystem.layoutExit = 1; mgr.configuredLayouts = ["us", "id"]; stage.res = [mgr.removeKeyboardLayout("id")] },
+          check: () => ({ ok: stage.res[0] === true && mgr.layoutUpdateMessage === "Unable to change the keyboard layouts." && !mgr.layoutConfigBusy, detail: mgr.layoutUpdateMessage }) },
+
+        { label: "after a failure the next change works", wait: 300,
+          run: () => { FakeSystem.layoutExit = 0; stage.res = [mgr.removeKeyboardLayout("id")] },
+          check: () => ({ ok: stage.res[0] === true && mgr.layoutUpdateMessage.indexOf("Layout removed.") === 0, detail: mgr.layoutUpdateMessage }) },
+
+        { label: "variants: without the rules file a variant is refused", wait: 100,
+          run: () => { mgr.configuredLayouts = ["us"]; stage.marks = stage.writes().length; stage.res = [mgr.addKeyboardLayout("de(nodeadkeys)")] },
+          check: () => ({ ok: stage.res[0] === false && stage.writes().length === stage.marks, detail: JSON.stringify(stage.res) }) },
+
+        { label: "variants: the rules file is read once, when asked", wait: 300,
+          run: () => { FakeSystem.files["/rules/evdev.xml"] = stage.rulesXml; mgr.catalogueFile = "/rules/evdev.xml"; mgr.loadCatalogue(); mgr.loadCatalogue() },
+          check: () => ({ ok: mgr.xkbLayouts.length === 3 && mgr.xkbEntries.length === 6 && !mgr.catalogueFailed, detail: mgr.xkbLayouts.length + "/" + mgr.xkbEntries.length }) },
+
+        { label: "variants: a layout with a variant is written as kb_layout and kb_variant", wait: 300,
+          run: () => { mgr.configuredLayouts = ["us"]; stage.res = [mgr.addKeyboardLayout("de(nodeadkeys)")] },
+          check: () => ({ ok: stage.res[0] === true && stage.file().indexOf('kb_layout = "us,de", kb_variant = ",nodeadkeys"') >= 0, detail: stage.file() }) },
+
+        { label: "variants: an unknown variant or a broken spec is refused", wait: 100,
+          run: () => { mgr.configuredLayouts = ["us"]; stage.marks = stage.writes().length; stage.res = [mgr.addKeyboardLayout("de(bogus)"), mgr.addKeyboardLayout("de(x\") ; rm"), mgr.addKeyboardLayout("zz")] },
+          check: () => ({ ok: stage.res.every(r => r === false) && stage.writes().length === stage.marks, detail: JSON.stringify(stage.res) }) },
+
+        { label: "variants: a layout of the rules file that is not in the short list can be added", wait: 300,
+          run: () => { mgr.configuredLayouts = ["us"]; stage.res = [mgr.addKeyboardLayout("ch")] },
+          check: () => ({ ok: stage.res[0] === true && stage.file().indexOf('kb_layout = "us,ch", kb_variant = ""') >= 0, detail: stage.file() }) },
+
+        { label: "variants: picking a variant replaces the layout in its place", wait: 300,
+          run: () => { mgr.configuredLayouts = ["de", "us"]; stage.res = [mgr.replaceKeyboardLayout("de", "de(nodeadkeys)")] },
+          check: () => ({ ok: stage.res[0] === true && stage.file().indexOf('kb_layout = "de,us", kb_variant = "nodeadkeys,"') >= 0 && mgr.layoutUpdateMessage.indexOf("Layout changed.") === 0, detail: stage.file() }) },
+
+        { label: "variants: going back to the plain layout clears the variant", wait: 300,
+          run: () => { mgr.configuredLayouts = ["de(nodeadkeys)", "us"]; stage.res = [mgr.replaceKeyboardLayout("de(nodeadkeys)", "de")] },
+          check: () => ({ ok: stage.res[0] === true && stage.file().indexOf('kb_layout = "de,us", kb_variant = ""') >= 0, detail: stage.file() }) },
+
+        { label: "variants: replacing with the same, an added or an unknown spec is refused", wait: 100,
+          run: () => { mgr.configuredLayouts = ["de", "us"]; stage.marks = stage.writes().length; stage.res = [mgr.replaceKeyboardLayout("de", "de"), mgr.replaceKeyboardLayout("de", "us"), mgr.replaceKeyboardLayout("de", "de(bogus)"), mgr.replaceKeyboardLayout("fr", "de(nodeadkeys)")] },
+          check: () => ({ ok: stage.res.every(r => r === false) && stage.writes().length === stage.marks, detail: JSON.stringify(stage.res) }) },
+
+        { label: "variants: names come from the rules file", wait: 50,
+          run: () => {},
+          check: () => ({ ok: mgr.layoutTitle("de(nodeadkeys)") === "German (no dead keys)" && mgr.layoutTitle("ch") === "German (Switzerland)" && mgr.layoutTitle("id") === "Indonesian",
+              detail: mgr.layoutTitle("de(nodeadkeys)") + "/" + mgr.layoutTitle("ch") }) },
+
+        { label: "variants: Hyprland's kb_layout and kb_variant are read back as specs", wait: 400,
+          run: () => { FakeSystem.hyprOptions = { "input:kb_layout": '{"str":"us,de"}', "input:kb_variant": '{"str":",nodeadkeys"}' }; mgr.refreshKeyboardState() },
+          check: () => ({ ok: JSON.stringify(mgr.configuredLayouts) === '["us","de(nodeadkeys)"]', detail: JSON.stringify(mgr.configuredLayouts) }) },
+
+        { label: "variants: the active keymap is found by its rules-file name", wait: 50,
+          run: () => { mgr.keyboardLayoutName = "German (no dead keys)"; mgr.keyboardLayoutCode = mgr.codeForKeymap(mgr.keyboardLayoutName) },
+          check: () => ({ ok: mgr.activeLayoutIndex === 1 && mgr.keyboardLayoutCode === "DE", detail: mgr.activeLayoutIndex + "/" + mgr.keyboardLayoutCode }) },
+
+        { label: "variants: a missing rules file leaves the short list working", wait: 300,
+          run: () => { mgr.xkbLayouts = []; mgr.catalogueRequested = false; mgr.catalogueFile = "/nowhere/evdev.xml"; mgr.loadCatalogue() },
+          check: () => ({ ok: mgr.catalogueFailed && mgr.isKnownSpec("de") && !mgr.isKnownSpec("de(nodeadkeys)"), detail: String(mgr.catalogueFailed) }) },
+
+        // R75: each window its own layout. It was forgotten at every switch, because the list of layouts was
+        // read again and taken for a new one.
+        { label: "per window: start", wait: 400,
+          run: () => {
+              mgr.catalogueRequested = false; mgr.catalogueFile = "/rules/evdev.xml"; mgr.loadCatalogue()
+              FakeSystem.handler = stage.handle
+              FakeSystem.hyprOptions = { "input:kb_layout": '{"str":"us,de"}', "input:kb_variant": '{"str":""}' }
+              mgr.layoutPerWindow = true
+              mgr.refreshKeyboardState()
+          },
+          check: () => ({ ok: mgr.activeLayoutIndex === 0 && JSON.stringify(mgr.configuredLayouts) === '["us","de"]', detail: mgr.activeLayoutIndex + JSON.stringify(mgr.configuredLayouts) }) },
+        { label: "per window: German in one, English in the other", wait: 500,
+          run: () => { stage.focusWindow("aa"); mgr.switchToLayout(1) },
+          check: () => { stage.focusWindow("bb"); mgr.switchToLayout(0); return { ok: stage.layout === 0 || mgr.comingLayoutIndex === 0, detail: stage.switches.join() } } },
+        { label: "per window: back in the first one it is German again", wait: 500,
+          run: () => { later.act = () => stage.focusWindow("aa"); later.restart() },
+          check: () => ({ ok: stage.layout === 1 && mgr.activeLayoutIndex === 1 && stage.switches.join() === "1,0,1", detail: stage.switches.join() }) },
+        { label: "per window: quick changes of window end in the layout of the last one", wait: 600,
+          run: () => { stage.focusWindow("bb"); stage.focusWindow("aa"); stage.focusWindow("bb"); stage.focusWindow("aa") },
+          check: () => ({ ok: stage.layout === 1 && mgr.layoutMemory.layouts["aa"] === 1 && mgr.layoutMemory.layouts["bb"] === 0, detail: stage.layout + JSON.stringify(mgr.layoutMemory) }) },
+        { label: "per window: a layout changed with a key of Hyprland is remembered too", wait: 400,
+          run: () => { stage.setLayout(0) },
+          check: () => { stage.setLayout(1); return { ok: mgr.layoutMemory.layouts["aa"] === 0, detail: JSON.stringify(mgr.layoutMemory) } } },
+
+        // R75: a reload of a config that does not load input.lua forgot the layouts, and Settings did not notice.
+        { label: "a reload of Hyprland gets the layouts of this session again", wait: 600,
+          run: () => { mgr.layoutPerWindow = false; stage.res = [mgr.addKeyboardLayout("ch")]; later.act = () => { FakeSystem.hyprEvals = []; Hyprland.rawEvent({ name: "configreloaded", data: "" }) }; later.restart() },
+          check: () => ({ ok: stage.res[0] && FakeSystem.hyprEvals.length === 1 && FakeSystem.hyprEvals[0].indexOf('kb_layout = "us,de,ch"') > 0, detail: FakeSystem.hyprEvals.join(" | ") }) },
+        { label: "with DynoShell as the config the reload has loaded them", wait: 400,
+          run: () => { mgr.settings.hyprlandOurs = true; FakeSystem.hyprEvals = []; FakeSystem.hyprOptions = { "input:kb_layout": '{"str":"de,us"}' }; Hyprland.rawEvent({ name: "configreloaded", data: "" }) },
+          check: () => ({ ok: FakeSystem.hyprEvals.length === 0 && JSON.stringify(mgr.configuredLayouts) === '["de","us"]', detail: JSON.stringify(mgr.configuredLayouts) }) },
+
+        // R75: at a login Hyprland can be too busy to answer.
+        { label: "before Hyprland has answered no layout is added", wait: 200,
+          run: () => { stage.silent = 4; mgr.configuredLayouts = []; stage.marks = stage.writes().length; stage.res = [mgr.addKeyboardLayout("ch")] },
+          check: () => ({ ok: stage.res[0] === false && stage.writes().length === stage.marks && mgr.layoutUpdateMessage.indexOf("did not say") > 0, detail: mgr.layoutUpdateMessage }) },
+        { label: "it is asked again until it answers", wait: 1600,
+          run: () => {},
+          check: () => ({ ok: stage.silent === 0 && JSON.stringify(mgr.configuredLayouts) === '["de","us"]', detail: stage.silent + JSON.stringify(mgr.configuredLayouts) }) },
+
+        // ---- R75: the keyboard that is typed on
+        { label: "another keyboard: its layout at a reload, or when it is connected, changes nothing", wait: 100,
+          run: () => {
+              mgr.keymaps = { "fake-keyboard": "German", "usb-keyboard": "English (US)", "hl-virtual-keyboard-fcitx5": "German" }
+              mgr.keyboardName = "fake-keyboard"; mgr.keyboardLayoutName = "German"
+              for (const line of ["usb-keyboard,English (US)", "new-keyboard,English (US)", "hl-virtual-keyboard-fcitx5,English (US)"])
+                  Hyprland.rawEvent({ name: "activelayout", data: line })
+          },
+          check: () => ({ ok: mgr.keyboardName === "fake-keyboard" && mgr.keyboardLayoutName === "German", detail: mgr.keyboardName + " " + mgr.keyboardLayoutName }) },
+        { label: "switched with a key on another keyboard: the pill follows that one", wait: 100,
+          run: () => { Hyprland.rawEvent({ name: "activelayout", data: "usb-keyboard,Indonesian" }) },
+          check: () => ({ ok: mgr.keyboardName === "usb-keyboard" && mgr.keyboardLayoutName === "Indonesian", detail: mgr.keyboardName + " " + mgr.keyboardLayoutName }) },
+
+        // ---- R75: the clipboard history
+        { label: "clipboard: an image is one, with a cliphist that has no fields as well", wait: 200,
+          run: () => {
+              stage.oldCliphist = true
+              stage.history = "12\t[[ binary data 23 KiB png 640x480 ]]\n11\ta\ttab\n10\t[[ binary data in a text"
+              stage.lists = []
+              mgr.refreshClipboard()
+          },
+          check: () => ({ ok: JSON.stringify(mgr.clipboardItems.map(i => i.isImage)) === "[true,false,false]" && mgr.clipboardItems[1].preview === "a\ttab" && !mgr.clipboardLoading && JSON.stringify(stage.lists) === "[4,2]",
+              detail: JSON.stringify(mgr.clipboardItems) + stage.lists }) },
+        { label: "clipboard: without cliphist it says what to install, and does not load for ever", wait: 200,
+          run: () => { mgr.clipboardPlainList = false; FakeSystem.missingPrograms = ["cliphist"]; mgr.refreshClipboard() },
+          check: () => ({ ok: !mgr.clipboardLoading && mgr.clipboardError.indexOf("cliphist") > 0 && !mgr.clipboardPlainList, detail: mgr.clipboardLoading + mgr.clipboardError }) },
+        { label: "clipboard: installed later, it is read", wait: 200,
+          run: () => { FakeSystem.missingPrograms = []; stage.oldCliphist = false; stage.history = "3\timage/png\t[[ binary data ]]\n2\ttext/plain\thello"; mgr.refreshClipboard() },
+          check: () => ({ ok: mgr.clipboardError === "" && JSON.stringify(mgr.clipboardItems.map(i => i.mime + i.isImage)) === '["image/pngtrue","text/plainfalse"]', detail: JSON.stringify(mgr.clipboardItems) }) }
+    ]
+
+    property int index: -1
+    property bool checking: false
+
+    Timer { id: later; property var act: null; interval: 300; onTriggered: act() }
+    Timer { id: pump; repeat: false; onTriggered: stage.advance() }
+
+    function advance() {
+        const step = steps[index]
+        if (!checking) {
+            try { step.run() } catch (e) { report(step.label, false, "run threw: " + e) }
+            checking = true
+            pump.interval = step.wait || 100
+            pump.start()
+            return
+        }
+        checking = false
+        try {
+            const r = step.check()
+            report(step.label, r.ok, r.detail)
+        } catch (e) {
+            report(step.label, false, "check threw: " + e)
+        }
+        next()
+    }
+
+    function next() {
+        index++
+        if (index >= steps.length) { console.log("HARNESS_DONE"); finished(); return }
+        pump.interval = 10
+        pump.start()
+    }
+
+    Component.onCompleted: { FakeSystem.reset(); Qt.callLater(next) }
+}

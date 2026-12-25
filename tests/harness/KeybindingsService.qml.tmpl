@@ -1,0 +1,228 @@
+import QtQuick
+import Quickshell.Io
+import Quickshell.Hyprland
+import "project/components/services"
+
+// Drives the REAL KeybindingsManager against a fake Hyprland (stubs/Quickshell/Io
+// FakeSystem models hl.bind / hl.unbind and what `hyprctl eval` prints) and a
+// fake FileView.
+Item {
+    id: stage
+    signal finished()
+
+    // Stands in for the saved preference.
+    KeybindingsManager {
+        id: mgr
+
+        bindingsText: "{}"
+        configDirectory: "/cfg"
+        shellQmlPath: "/cfg/quickshell/dynoshell/shell.qml"
+        configHome: "/cfg"
+        commandTimeoutMs: 400
+
+        onBindingsEdited: text => mgr.bindingsText = text
+        onCaptureEnded: stage.ended++
+    }
+
+    // A second shell start, for the "previous run stopped while capturing" check.
+    KeybindingsManager {
+        id: mgr2
+
+        bindingsText: "{}"
+        configDirectory: "/cfg2"
+        shellQmlPath: "/cfg/quickshell/dynoshell/shell.qml"
+        configHome: "/cfg"
+    }
+
+    property int ended: 0
+
+    function evalCalls() {
+        return FakeSystem.log.filter(l => l.indexOf("hyprctl eval") === 0).length
+    }
+
+    function counts() {
+        const out = {}
+        Object.keys(FakeSystem.hyprBinds).forEach(k => out[k] = FakeSystem.hyprBinds[k].length)
+        return out
+    }
+
+    function snap(label) {
+        console.log("RESULT " + JSON.stringify({
+            label: label,
+            binds: counts(),
+            calls: evalCalls(),
+            status: mgr.status,
+            isError: mgr.statusIsError,
+            needsResync: mgr.needsResync,
+            queue: mgr.queue.length,
+            busy: mgr.current !== null,
+            bindings: mgr.bindings,
+            file: FakeSystem.files["/cfg/keybinds.lua"] || "",
+            cmds: FakeSystem.hyprBinds,
+            writes: FakeSystem.fileWrites,
+            submap: FakeSystem.hyprSubmap,
+            submaps: FakeSystem.hyprSubmaps,
+            pending: mgr.pending,
+            captureId: mgr.captureId,
+            paused: mgr.capturePaused,
+            problem: mgr.captureProblem,
+            defined: mgr.captureDefined,
+            foreign: mgr.foreign,
+            why: mgr.skippedWhy,
+            statusId: mgr.statusId,
+            ended: stage.ended,
+            evals: FakeSystem.hyprEvals.slice(stage.evals0)
+        }))
+    }
+
+    property int calls0: 0
+
+    property var steps: [
+        // Nothing is sent before the config directory is known.
+        { name: "not-ready-sends-nothing", run: () => { mgr.setBinding("spotlight", "SUPER+space") } },
+        { name: "ready-binds-once", run: () => { mgr.ready = true } },
+        // DynoShell is the config and Hyprland has loaded this very file: what custom.lua did after it stays.
+        { name: "loaded-file-is-not-bound-again", run: () => {
+            FakeSystem.hyprGlobals = { DYNOSHELL_CONFIG: "/cfg", DYNOSHELL_KEYS: (/^DYNOSHELL_KEYS = "(\w+)"$/m.exec(FakeSystem.files["/cfg/keybinds.lua"]) || [])[1] }
+            FakeSystem.hyprBinds = { "SUPER + space": ["from custom.lua"] }
+            Hyprland.rawEvent({ name: "configreloaded" }) } },
+        { name: "retry-binds-in-any-case", run: () => { mgr.retry() } },
+        { name: "loaded-reset", run: () => { FakeSystem.hyprGlobals = ({}) } },
+        // keybinds.lua was already loaded by hyprland.lua; the shell learns its shortcuts later.
+        { name: "late-load-does-not-double-bind", run: () => {
+            FakeSystem.hyprBinds = { "SUPER + C": ["from keybinds.lua"], "SUPER + space": ["from keybinds.lua"] }
+            mgr.bindingsText = '{"control-centre":"SUPER+C"}' } },
+        { name: "edit-moves-the-key", run: () => { mgr.setBinding("control-centre", "SUPER+SHIFT+C") } },
+        { name: "swap-keeps-one-bind-each", run: () => {
+            mgr.setBinding("dnd", "SUPER+N"); mgr.setBinding("caffeine", "SUPER+M")
+        } },
+        { name: "swapped", run: () => { mgr.bindingsText = '{"control-centre":"SUPER+SHIFT+C","dnd":"SUPER+M","caffeine":"SUPER+N"}' } },
+        { name: "clash-asks", run: () => { stage.calls0 = evalCalls(); mgr.setBinding("weather", "SUPER+N") } },
+        { name: "clash-cancelled", run: () => { mgr.cancelPending() } },
+
+        // A failing hyprctl: one call, then stop; the manager remembers it does not know the state.
+        { name: "failure-stops-and-remembers", run: () => {
+            stage.calls0 = evalCalls(); FakeSystem.hyprReply = "error: boom"
+            mgr.setBinding("calendar", "SUPER+K"); mgr.setBinding("weather", "SUPER+W") } },
+        { name: "recovers-with-a-full-resync", run: () => { FakeSystem.hyprReply = "ok"; mgr.setBinding("power", "SUPER+P") } },
+        { name: "removal-while-broken-is-not-lost", run: () => {
+            FakeSystem.hyprReply = "error: x"; mgr.setBinding("power", "") } },
+        { name: "clear-all-after-failure", run: () => { FakeSystem.hyprReply = "ok"; mgr.clearAll() } },
+        // The buttons of a question never stand below other words.
+        { name: "question-outlives-a-resync", run: () => {
+            mgr.needsResync = true; mgr.setBinding("calendar", "SUPER+K"); mgr.setBinding("weather", "SUPER+K") } },
+        { name: "failure-ends-the-question", run: () => {
+            FakeSystem.hyprReply = "error: x"; mgr.setBinding("dnd", "SUPER+J"); mgr.setBinding("weather", "SUPER+K") } },
+        { name: "clear-all-after-question", run: () => { FakeSystem.hyprReply = "ok"; mgr.clearAll() } },
+
+        // A hyprctl that never answers must not block later changes.
+        { name: "hang-is-given-up", wait: 900, run: () => {
+            FakeSystem.hyprHang = true; mgr.setBinding("spotlight", "SUPER+space") } },
+        { name: "retry-after-hang", run: () => { FakeSystem.hyprHang = false; mgr.retry() } },
+
+        // Hyprland reload: runtime binds are gone, the manager binds again (once).
+        { name: "reload-rebinds-once", run: () => {
+            FakeSystem.hyprBinds = ({}); Hyprland.rawEvent({ name: "configreloaded" }) } },
+        { name: "other-events-ignored", run: () => {
+            stage.calls0 = evalCalls(); Hyprland.rawEvent({ name: "workspace", data: "2" }) } },
+        { name: "reload-while-a-call-is-running", run: () => {
+            Hyprland.rawEvent({ name: "configreloaded" }); Hyprland.rawEvent({ name: "configreloaded" }) } },
+
+        { name: "suggested-keeps-custom-shortcuts", run: () => {
+            mgr.bindingsText = '{"calendar":"SUPER+K"}'; mgr.useSuggested() } },
+
+        // Shortcut capture: Hyprland's shortcuts are paused while a field listens.
+        { name: "capture-begins", run: () => {
+            FakeSystem.hyprUserBinds = [{ modmask: 64, key: "q", submap: "", dispatcher: "killactive", arg: "" }]
+            mgr.beginCapture("weather") } },
+        { name: "user-bind-asks", run: () => { stage.calls0 = evalCalls(); mgr.setBinding("weather", "SUPER+Q") } },
+        { name: "user-bind-confirmed", run: () => { mgr.confirmPending() } },
+        { name: "capture-ends", run: () => { mgr.endCapture() } },
+        { name: "second-capture-defines-once", run: () => { mgr.beginCapture("calendar") } },
+        // Escape (a bind of the capture submap) makes Hyprland leave it.
+        { name: "escape-in-hyprland-ends-capture", run: () => { FakeSystem.setSubmap("") } },
+        // Moving from one field to the next: the first field's reset must not end the second capture.
+        { name: "quick-switch-between-fields", run: () => {
+            mgr.beginCapture("power"); mgr.endCapture(); mgr.beginCapture("dnd") } },
+        { name: "reload-ends-capture", run: () => {
+            stage.ended = 0; FakeSystem.hyprBinds = ({}); FakeSystem.hyprSubmaps = ({}); FakeSystem.hyprSubmap = ""
+            Hyprland.rawEvent({ name: "configreloaded" }) } },
+        { name: "capture-after-reload-defines-again", run: () => { mgr.beginCapture("dnd") } },
+        { name: "capture-watchdog", wait: 700, run: () => {
+            mgr.endCapture(); stage.ended = 0; mgr.captureTimeoutMs = 250; mgr.beginCapture("power") } },
+        // Hyprland lost the submap without a reload event: reported, defined again next time.
+        { name: "missing-submap-reported", run: () => {
+            mgr.captureTimeoutMs = 25000; FakeSystem.hyprSubmaps = ({}); mgr.beginCapture("calendar") } },
+        { name: "next-capture-recovers", run: () => { mgr.endCapture(); mgr.beginCapture("calendar") } },
+        { name: "suggested-skips-user-binds", run: () => {
+            mgr.endCapture()
+            FakeSystem.hyprUserBinds = [{ modmask: 64, key: "D", submap: "", dispatcher: "exec", arg: "rofi" }]
+            mgr.bindingsText = "{}"; mgr.useSuggested() } },
+        { name: "binds-read-failure-still-suggests", run: () => {
+            FakeSystem.hyprBindsExit = 1; mgr.bindingsText = "{}"; mgr.useSuggested() } },
+        // A previous run stopped in the middle of a capture: the next start leaves the submap.
+        { name: "start-leaves-stale-capture", run: () => {
+            FakeSystem.hyprBindsExit = 0; FakeSystem.hyprSubmaps = ({ "dynoshell-capture": 1 })
+            FakeSystem.hyprSubmap = "dynoshell-capture"; mgr2.ready = true } },
+
+        // Shortcuts for windows (R70) live beside the shell's own.
+        { name: "window-suggestions-in-few-calls", run: () => {
+            FakeSystem.hyprUserBinds = [{ modmask: 64, key: "left", submap: "", dispatcher: "HL.Dispatcher(focus)", arg: "3" },
+                { modmask: 64, key: "mouse:272", mouse: true, submap: "", dispatcher: "HL.Dispatcher(drag)", arg: "4" }]
+            mgr.bindingsText = '{"dnd":"SUPER+F"}'
+            stage.calls0 = evalCalls(); mgr.useSuggested("windows") } },
+        { name: "window-any-number-takes-ten", run: () => {
+            mgr.clearAll("windows"); mgr.setBinding("win-workspace", "ALT+4") } },
+        { name: "window-refusal-names-its-row", run: () => { mgr.setBinding("win-drag", "SUPER+X") } },
+        { name: "window-reload-binds-again", run: () => {
+            FakeSystem.hyprBinds = ({}); Hyprland.rawEvent({ name: "configreloaded" }) } },
+        { name: "shell-clear-all-keeps-windows", run: () => { mgr.clearAll() } },
+        // SUPER+X was DynoShell's for a moment. The config that is loaded now has it, and keeps it.
+        // R75: a key Hyprland does not know (an old settings file) stops no other shortcut.
+        { name: "one-refused-the-others-bound", run: () => {
+            FakeSystem.hyprEvalFails = lua => lua.indexOf("hl.bind(\"XF86Nonsense\"") === 0 ? "error: invalid key XF86Nonsense" : ""
+            mgr.bindingsText = JSON.stringify(Object.assign({}, mgr.bindings, { spotlight: "XF86Nonsense", dashboard: "SUPER+D", weather: "SUPER+W" })) } },
+        { name: "one-refused-the-others-bound (reload)", run: () => {
+            FakeSystem.hyprBinds = ({})
+            Hyprland.rawEvent({ name: "configreloaded" }) } },
+        { name: "refused-one-repaired", run: () => {
+            FakeSystem.hyprEvalFails = null
+            mgr.bindingsText = JSON.stringify(Object.assign({}, mgr.bindings, { spotlight: "", dashboard: "", weather: "" })) } },
+        { name: "reload-frees-no-key-of-the-config", run: () => {
+            mgr.setBinding("dnd", "SUPER+Z"); mgr.setBinding("dnd", "SUPER+Y") } },
+        { name: "reload-frees-no-key-of-the-config (2)", run: () => {
+            FakeSystem.hyprBinds = ({ "SUPER + X": ["config"], "SUPER + Z": ["config"], "SUPER + F": ["config"] })
+            Hyprland.rawEvent({ name: "configreloaded" }) } },
+        // R75: DynoShell is the Hyprland config; the key stands in custom.lua, which has the last word.
+        { name: "key-of-custom-lua", run: () => {
+            mgr.ownConfig = true; FakeSystem.hyprUserBinds = [{ modmask: 64, key: "q", submap: "", dispatcher: "killactive", arg: "" }]
+            mgr.beginCapture("weather"); stage.askSoon.start() } },
+        { name: "key-of-custom-lua-taken-back", run: () => { stage.evals0 = FakeSystem.hyprEvals.length; mgr.confirmPending() } }
+    ]
+
+    property int evals0: 0
+    property var askSoon: Timer { interval: 150; onTriggered: mgr.setBinding("weather", "SUPER+Q") }
+
+    property int index: -1
+
+    Timer {
+        id: pump
+        repeat: false
+        onTriggered: {
+            const step = stage.steps[stage.index]
+            stage.snap(step.name)
+            stage.next()
+        }
+    }
+
+    function next() {
+        index++
+        if (index >= steps.length) { console.log("HARNESS_DONE"); finished(); return }
+        const step = steps[index]
+        step.run()
+        pump.interval = step.wait || 300
+        pump.start()
+    }
+
+    Component.onCompleted: { FakeSystem.reset(); Qt.callLater(next) }
+}

@@ -1,0 +1,336 @@
+import QtQuick
+import Quickshell.Io
+import Quickshell.Services.Pam
+import Quickshell
+import Quickshell.Hyprland
+
+// Drives the REAL shell.qml through what it does with windows (R71): the window
+// pill, the menu of a window (from the pill, a title bar and the Settings
+// window), minimising, and the Settings window as an ordinary one that opens
+// where it was. Every check prints one RESULT line (see shell_windows_test.py).
+Item {
+    id: stage
+
+    signal finished()
+
+    property var shell: null
+    property int checks: 0
+
+    readonly property string settingsPath: "/tmp/.config/dynoshell/settings.json"
+
+    function check(label, ok, detail) {
+        checks++
+        console.log("RESULT " + JSON.stringify({ label: label, ok: !!ok, detail: String(detail) }))
+    }
+
+    function window_(address, app, more) {
+        return Object.assign({ address: address, mapped: true, at: [100, 200], size: [600, 400], workspace: { id: 1, name: "1" }, floating: false,
+            fullscreen: 0, pinned: false, "class": app, title: app + " window", tags: [], focusHistoryID: 5 }, more)
+    }
+
+    readonly property var hidden: ({ workspace: { id: -98, name: "special:hidden" } })
+
+    property var clients: [window_("0xa1", "foot", { focusHistoryID: 0 }), window_("0xa2", "firefox", { focusHistoryID: 1 })]
+
+    function setClients(list) {
+        clients = list
+        FakeSystem.hyprClients = list
+        Hyprland.rawEvent({ name: "openwindow", data: "" })
+    }
+
+    // The Lua sent since `mark`, as one text.
+    property int mark: 0
+    function sent() {
+        return FakeSystem.hyprEvals.slice(mark).join(" ;; ")
+    }
+    function markNow() {
+        mark = FakeSystem.hyprEvals.length
+    }
+
+    function findNamed(name, from) {
+        return findWith(o => o.objectName === name, from)
+    }
+
+    function findWith(test, from) {
+        const seen = []
+        function walk(o) {
+            if (!o || seen.indexOf(o) >= 0) return null
+            seen.push(o)
+            if (test(o)) return o
+            for (const list of [o.data, o.children, o.resources, o.contentItem ? [o.contentItem] : null]) {
+                if (!list) continue
+                for (let i = 0; i < list.length; i++) { const f = walk(list[i]); if (f) return f }
+            }
+            return null
+        }
+        return walk(from || shell)
+    }
+
+    function clickItem(item) {
+        const point = item.mapToItem(null, item.width / 2, item.height / 2)
+        HarnessCompositor.click(item.Window.window, point.x, point.y)
+    }
+
+    function storedSettings() {
+        try {
+            return JSON.parse(FakeSystem.files[settingsPath] || "{}")
+        } catch (error) {
+            return {}
+        }
+    }
+
+    function press(item, key) {
+        HarnessCompositor.key(item.Window.window, key)
+    }
+
+    // Found once: walking through the whole shell takes a while.
+    property var pillItem: null
+    property var layerItem: null
+    property var frameItem: null
+
+    function pill() { return pillItem || (pillItem = findWith(o => o.minimisedShown !== undefined && o.items !== undefined)) }
+    function menuLayer() { return layerItem || (layerItem = findWith(o => o.openAt !== undefined && o.kind !== undefined)) }
+    function settingsFrame() { return frameItem || (frameItem = findWith(o => o.title === "DynoShell Settings" && o.minimumSize !== undefined)) }
+    function menuRow(text) { return findWith(o => o.text === text && o.pointed !== undefined && o.visible, menuLayer().menu) }
+    function inMenu(name) { return findNamed(name, menuLayer().menu) }
+    function inPill(name) { return findNamed(name, pill()) }
+    function light(index) { return findNamed("light-" + index, settingsFrame()) }
+    function ownWindow(more) { return window_("0xb1", "org.quickshell", Object.assign({ title: "DynoShell Settings", floating: true, at: [300, 150], size: [900, 640], focusHistoryID: 0 }, more)) }
+
+    readonly property var steps: [
+        { wait: 2500, run: () => {
+            const p = pill()
+            check("the window pill is there", p !== null && p.enabled && p.width > 40, p ? p.width : "no pill")
+            check("it shows how the active window stands", p.client !== null && p.client.app === "foot" && p.client.state === "tiled", JSON.stringify(p.client))
+            check("and the layout of the workspace", p.layout === "dwindle", p.layout)
+            check("nothing is minimised", p.minimised.length === 0, p.minimised.length)
+            const workspace = findWith(o => o.workspaceRequested !== undefined && o.indicator !== undefined)
+            check("it stands left of the island, the workspace pill left of it", p.x + p.width < shell.width / 2 && workspace !== null, p.x + "+" + p.width)
+            // Hyprland 0.55 cannot be asked for it: places like "Left half" would go behind the Island.
+            const told = FakeSystem.hyprEvals.filter(lua => lua.indexOf("DYNOSHELL_RESERVED = ") >= 0)
+            check("Hyprland is told what the Island's strip keeps free", told.length === 1 && /\] = \{ top = [1-9]\d+ \} \}/.test(told[0]), JSON.stringify(told))
+            markNow()
+            Hyprland.rawEvent({ name: "configreloaded", data: "" })
+        } },
+        { wait: 400, run: () => {
+            check("and again after it read its config", sent().indexOf("DYNOSHELL_RESERVED = ") >= 0, sent())
+            clickItem(inPill("layoutPart"))
+        } },
+        { wait: 400, run: () => {
+            const layer = menuLayer()
+            check("a click on the layout opens the list of layouts", layer.kind === "layout" && layer.visible && menuRow("Dwindle").checked === true && menuRow("Master").checked === false, layer.kind)
+            check("under the pill, all of it on the screen", layer.menu.parent.x >= 8 && layer.menu.parent.x + layer.menu.width <= layer.width && layer.menu.parent.y > 20, layer.menu.parent.x + "," + layer.menu.parent.y)
+            markNow()
+            clickItem(menuRow("Scrolling"))
+        } },
+        { wait: 400, run: () => {
+            check("another layout goes to Hyprland and the menu closes", sent().indexOf('layout = "scrolling"') > 0 && menuLayer().kind === "", sent())
+            clickItem(inPill("statePart"))
+        } },
+        { wait: 400, run: () => {
+            const layer = menuLayer()
+            check("a click on the state opens the menu of the window", layer.kind === "window" && layer.client !== null && layer.client.address === "0xa1", layer.kind + " " + layer.address)
+            check("its ticks say how it stands", !menuRow("Maximise").checked && !menuRow("Floating").checked && !menuRow("Always on top").checked, "")
+            markNow()
+            clickItem(menuRow("Floating"))
+        } },
+        { wait: 400, run: () => {
+            check("Floating: the window floats", sent().indexOf('address:0xa1') > 0 && sent().indexOf('float({ action = "enable"') > 0 && menuLayer().kind === "", sent())
+            // The green button of a title bar.
+            Hyprland.rawEvent({ name: "dynotitlebar", data: "menu,0xa2,1200,700" })
+        } },
+        { wait: 500, run: () => {
+            const layer = menuLayer()
+            check("a title bar opens the menu of its own window", layer.kind === "window" && layer.client.address === "0xa2", layer.address)
+            check("near the corner it stays on the screen", layer.menu.parent.x + layer.menu.width <= layer.width - 7 && layer.menu.parent.y + layer.menu.height <= layer.height - 7, layer.menu.parent.x + "," + layer.menu.parent.y + " " + layer.menu.height)
+            clickItem(menuRow("Move to workspace"))
+        } },
+        { wait: 500, run: () => {
+            const five = inMenu("workspace-5")
+            check("Move to workspace folds out", five !== null && five.visible && inMenu("workspace-1").chosen, "")
+            markNow()
+            clickItem(five)
+        } },
+        { wait: 400, run: () => {
+            check("the window goes to that workspace", sent().indexOf("address:0xa2") > 0 && sent().indexOf("workspace = 5, follow = false") > 0, sent())
+            Hyprland.rawEvent({ name: "dynotitlebar", data: "menu,0xa2,300,300" })
+        } },
+        { wait: 400, run: () => clickItem(menuRow("Always open like this")) },
+        { wait: 400, run: () => clickItem(inMenu("always-float")) },
+        { wait: 500, run: () => {
+            const rules = JSON.parse(storedSettings().inputOptionsJson || "{}").windowRules || []
+            check("Always open like this: a rule for the app is kept", rules.length === 1 && rules[0].match.app === "firefox" && rules[0].set.mode === "float" && rules[0].set.place === "mouse", JSON.stringify(rules))
+            check("the menu stays open and says so", menuLayer().open && inMenu("always-float").chosen, "")
+            press(menuLayer().menu, "Escape")
+        } },
+        { wait: 300, run: () => {
+            check("Escape closes the menu", menuLayer().kind === "", menuLayer().kind)
+            Hyprland.rawEvent({ name: "dynotitlebar", data: "menu,0xa1,300,300" })
+        } },
+        { wait: 400, run: () => {
+            markNow()
+            HarnessCompositor.click(menuLayer(), 900, 600)
+        } },
+        { wait: 300, run: () => {
+            check("a click beside the menu closes it and does nothing else", menuLayer().kind === "" && sent() === "", sent())
+            Hyprland.rawEvent({ name: "dynotitlebar", data: "menu,0xa1,300,300" })
+        } },
+        { wait: 400, run: () => { press(menuLayer().menu, "Up"); press(menuLayer().menu, "Up"); markNow(); press(menuLayer().menu, "Enter") } },
+        { wait: 400, run: () => {
+            check("the arrow keys and Enter work: Minimise", sent().indexOf('workspace = "special:hidden", follow = false') > 0, sent())
+            HarnessCompositor.move(shell, 10, 700)
+            const more = ["one", "two", "three", "four", "five"].map((n, i) => window_("0xc" + i, n, Object.assign({ focusHistoryID: 10 + i }, hidden)))
+            setClients(stage.clients.concat(more))
+        } },
+        { wait: 900, run: () => {
+            const p = pill()
+            check("five minimised windows: three icons and two dots", p.items.map(i => i.dot ? "." : "i").join("") === "iii..", p.items.map(i => i.dot ? "." : "i").join(""))
+            check("the last one minimised comes first", p.items[0].address === "0xc0", p.items[0].address)
+            stage.closedWidth = p.width
+            const at = p.mapToItem(null, p.width / 2, p.height / 2)
+            HarnessCompositor.move(shell, at.x, at.y)
+        } },
+        { wait: 500, run: () => {
+            const p = pill()
+            check("under the pointer all of them are icons", p.items.length === 5 && p.items.every(i => !i.dot) && p.width > stage.closedWidth, p.width + " was " + stage.closedWidth)
+            markNow()
+            clickItem(inPill("hiddenApp"))
+        } },
+        { wait: 400, run: () => {
+            check("a click on one brings it back to this workspace", sent().indexOf("address:0xc0") > 0 && sent().indexOf("workspace = s") > 0, sent())
+            markNow()
+            Hyprland.rawEvent({ name: "minimized", data: "a1,1" })
+        } },
+        { wait: 400, run: () => {
+            check("an app's own minimise button works", sent().indexOf("address:0xa1") > 0 && sent().indexOf("special:hidden") > 0, sent())
+            Hyprland.focusedWorkspace = { id: 2, name: "2" }
+            Hyprland.rawEvent({ name: "workspacev2", data: "2,2" })
+        } },
+        { wait: 500, run: () => {
+            check("an empty workspace has no active window, but its own layout", pill().client === null && pill().layout === "master", pill().layout)
+            Hyprland.focusedWorkspace = { id: 1, name: "1" }
+            setClients(stage.clients.slice(0, 2))
+        } },
+        { wait: 400, run: () => {
+            // The Settings window: Hyprland gets its rule before it opens.
+            markNow()
+            FakeSystem.ipc["island"].settings()
+        } },
+        { wait: 600, run: () => {
+            const f = settingsFrame()
+            check("Settings is an ordinary window", f !== null && f.visible && f.width === 920 && f.height === 660, f ? f.width + "x" + f.height : "none")
+            check("the first time it floats in the middle", sent().indexOf('name = "dynoshell-window"') > 0 && sent().indexOf('float = true, size = { "920", "660" }') > 0, sent())
+            setClients(stage.clients.concat([ownWindow({})]))
+        } },
+        { wait: 600, run: () => {
+            check("its place is kept", storedSettings().settingsWindowJson === '{"state":"floating","floating":true,"x":300,"y":150,"width":900,"height":640}', storedSettings().settingsWindowJson)
+            markNow()
+            clickItem(light(1))
+        } },
+        { wait: 400, run: () => {
+            check("its yellow button minimises it", sent().indexOf("address:0xb1") > 0 && sent().indexOf("special:hidden") > 0, sent())
+            markNow()
+            clickItem(light(2))
+        } },
+        { wait: 500, run: () => {
+            const layer = menuLayer()
+            check("its green button opens the same menu, at the button", layer.kind === "window" && layer.address === "0xb1" && layer.at.x > 300 && layer.at.x < 420 && layer.at.y > 150 && layer.at.y < 210, layer.at)
+            check("(without \"Always open like this\": it opens as it was)", menuRow("Always open like this") === null, "")
+            layer.close()
+            markNow()
+            // The free space beside the page's name.
+            HarnessCompositor.doubleClick(settingsFrame(), 700, 14)
+        } },
+        { wait: 400, run: () => {
+            check("a double click on the header maximises it", sent().indexOf("address:0xb1") > 0 && sent().indexOf("internal = 1") > 0, sent())
+            check("and does not move it", settingsFrame().systemMoves === 0, settingsFrame().systemMoves)
+            markNow()
+            HarnessCompositor.drag(settingsFrame(), 700, 14, 3, 1)
+        } },
+        { wait: 600, run: () => {
+            check("a press that slips a little does not move it", settingsFrame().systemMoves === 0 && sent() === "", settingsFrame().systemMoves + " " + sent())
+            HarnessCompositor.drag(settingsFrame(), 700, 14, 60, 40)
+        } },
+        { wait: 600, run: () => {
+            check("dragging the header moves it, once", settingsFrame().systemMoves === 1, settingsFrame().systemMoves)
+            HarnessCompositor.drag(settingsFrame(), 205, 24, 60, 40)
+        } },
+        { wait: 600, run: () => {
+            check("so does the space beside the three buttons", settingsFrame().systemMoves === 2, settingsFrame().systemMoves)
+            setClients(stage.clients.slice(0, 2).concat([ownWindow({ fullscreen: 1, at: [0, 40], size: [1280, 760] })]))
+        } },
+        { wait: 600, run: () => {
+            check("maximised is kept, with the place from before", storedSettings().settingsWindowJson === '{"state":"maximised","floating":true,"x":300,"y":150,"width":900,"height":640}', storedSettings().settingsWindowJson)
+            setClients(stage.clients.slice(0, 2).concat([ownWindow(Object.assign({ at: [0, 0] }, hidden))]))
+        } },
+        { wait: 500, run: () => {
+            check("the place in hiding is not kept", storedSettings().settingsWindowJson.indexOf('"x":300') > 0 && storedSettings().settingsWindowJson.indexOf("maximised") > 0, storedSettings().settingsWindowJson)
+            markNow()
+            FakeSystem.ipc["island"].settings()
+        } },
+        { wait: 500, run: () => {
+            check("asked for again while it is open, it comes to the front here", shell.settingsWindowOpen && sent().indexOf("address:0xb1") > 0 && sent().indexOf("workspace = s") > 0 && sent().indexOf("window_rule") < 0, sent())
+            press(settingsFrame().contentItem, "Escape")
+        } },
+        { wait: 600, run: () => {
+            check("Escape closes it", !shell.settingsWindowOpen && !settingsFrame().visible, settingsFrame().visible)
+            setClients(stage.clients.slice(0, 2))
+            markNow()
+            FakeSystem.ipc["island"].settings()
+        } },
+        { wait: 600, run: () => {
+            check("it opens again as it was", settingsFrame().visible && sent().indexOf('move = { "300", "150" }, maximize = true, fullscreen = false') > 0, sent())
+            settingsFrame().closed()
+        } },
+        { wait: 600, run: () => {
+            check("closed by Hyprland: Settings knows", !shell.settingsWindowOpen && !settingsFrame().visible, "")
+            FakeSystem.hyprBusy = 1
+            setClients(stage.clients.slice(1, 2))
+        } },
+        { wait: 400, run: () =>
+            check("a Hyprland too busy to answer: what was known stays", FakeSystem.hyprBusy === 0 && pill().client !== null && pill().client.app === "foot", JSON.stringify(pill().client)) },
+        { wait: 1000, run: () =>
+            check("and it is asked again", pill().client === null || pill().client.app !== "foot", JSON.stringify(pill().client)) }
+    ]
+
+    property real closedWidth: 0
+
+    property int index: -1
+
+    Timer {
+        id: pump
+        onTriggered: stage.next()
+    }
+
+    function next() {
+        index++
+        if (index >= steps.length) {
+            console.log("CHECKS " + checks)
+            console.log("HARNESS_DONE")
+            if (shell)
+                shell.destroy()
+            finished()
+            return
+        }
+        steps[index].run()
+        pump.interval = index + 1 < steps.length ? steps[index + 1].wait : 300
+        pump.start()
+    }
+
+    Component.onCompleted: {
+        FakeSystem.reset()
+        FakePam.reset()
+        FakeSystem.passwdLine = "alex:x:1000:1000:Alex Morgan,,,:/home/alex:/bin/bash"
+        FakeSystem.hyprClients = stage.clients
+        FakeSystem.hyprOpenWorkspaces = [{ id: 1, name: "1", tiledLayout: "dwindle" }, { id: 2, name: "2", tiledLayout: "master" }]
+        Hyprland.focusedWorkspace = { id: 1, name: "1" }
+        const component = Qt.createComponent("project/shell.qml")
+        if (component.status !== Component.Ready) {
+            console.warn("shell.qml did not compile: " + component.errorString())
+        } else {
+            shell = component.createObject(null)
+        }
+        pump.interval = steps[0].wait
+        pump.start()
+    }
+}

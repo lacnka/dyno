@@ -1,0 +1,360 @@
+import QtQuick
+import Quickshell.Networking
+import Quickshell.Bluetooth
+import "project/components/services"
+
+// Drives the REAL ConnectivityManager against stand-in Networking and
+// Bluetooth modules and reports checks (RESULT lines).
+Item {
+    id: stage
+    signal finished()
+
+    ConnectivityManager {
+        id: mgr
+        settings: QtObject { id: fakeSettings; property int controlCentreScanTimeout: 10000 }
+    }
+
+    function fakeNetwork(name, o) {
+        return Qt.createQmlObject(
+            'import QtQuick; QtObject { property string name; property bool connected: false; property bool known: false;'
+            + ' property int state: 0; property bool stateChanging: false; property real signalStrength: 0.5; property int security: 0;'
+            + ' property int connects: 0; property int disconnects: 0; property int forgets: 0; property string psk: "";'
+            + ' function connect() { connects++ } function disconnect() { disconnects++ } function forget() { forgets++ }'
+            + ' function connectWithPsk(p) { psk = p } }', stage, "net")
+    }
+
+    QtObject {
+        id: wifiDev
+        property int type: DeviceType.Wifi
+        property string name: "wlan0"
+        property string address: "AA:BB:CC:00:11:22"
+        property bool scannerEnabled: false
+        property bool autoconnect: true
+        property var networks: ({ values: [] })
+    }
+
+    QtObject {
+        id: wiredDev
+        property int type: DeviceType.Wired
+        property string name: "enp1s0"
+        property int disconnects: 0
+        property var network: null
+        function disconnect() { disconnects++ }
+    }
+
+    QtObject {
+        id: wifiDevNoAuto
+        property int type: DeviceType.Wifi
+        property string name: "wlan1"
+        property bool scannerEnabled: false
+        property var networks: ({ values: [] })
+    }
+
+    QtObject {
+        id: btDevice
+        property string name: "Buds"
+        property int state: BluetoothDeviceState.Disconnected
+        property bool pairing: false
+        property bool batteryAvailable: false
+        property real battery: 0.8
+        property int cancels: 0
+        property bool paired: false
+        property bool trusted: false
+        property bool blocked: false
+        property bool wakeAllowed: false
+        function cancelPair() { cancels++ }
+    }
+
+    QtObject {
+        id: btAdapter
+        property string adapterId: "hci0"
+        property string name: "laptop"
+        property bool enabled: true
+        property bool discovering: false
+        property bool discoverable: false
+        property int discoverableTimeout: 180
+        property bool pairable: true
+        property var devices: ({ values: [] })
+    }
+
+    property var results: []
+    function check(label, ok, detail) {
+        console.log("RESULT " + JSON.stringify({ label: label, ok: !!ok, detail: detail === undefined ? "" : String(detail) }))
+    }
+
+    readonly property var steps: [
+        { label: "nothing present: no adapters, no wired devices", run: () => {
+            stage.check("nothing present: no adapters, no wired devices",
+                !mgr.wifiAvailable && !mgr.bluetoothAvailable && mgr.wiredDevices.length === 0
+                && mgr.wifiAdapterName === "" && mgr.bluetoothAdapterName === "",
+                mgr.wifiAvailable + "/" + mgr.bluetoothAvailable + "/" + mgr.wiredDevices.length) } },
+        { label: "a Wi-Fi adapter and a wired device are found", run: () => {
+            Networking.devices = { values: [wifiDev, wiredDev] }
+            const a = stage.fakeNetwork("Home"); a.connected = true; a.known = true; a.state = ConnectionState.Connected; a.security = WifiSecurityType.Wpa2Psk
+            const b = stage.fakeNetwork("Cafe"); b.security = WifiSecurityType.Open
+            wifiDev.networks = { values: [a, b] }
+            stage.net = [a, b]
+        }, check: () => {
+            stage.check("a Wi-Fi adapter and a wired device are found",
+                mgr.wifiAvailable && mgr.wiredDevices.length === 1 && mgr.wifiNetworks.length === 2
+                && mgr.wifiAdapterName === "wlan0" && mgr.wifiAdapterAddress === "AA:BB:CC:00:11:22"
+                && mgr.connectedWifiNetwork === stage.net[0],
+                mgr.wifiAvailable + "/" + mgr.wiredDevices.length + "/" + mgr.wifiNetworks.length) } },
+        { label: "plain words for state and security", run: () => {}, check: () => {
+            const a = stage.net[0], b = stage.net[1]
+            stage.check("plain words for state and security",
+                mgr.networkState(a) === "connected" && mgr.networkState(b) === "disconnected" && mgr.networkState(null) === "disconnected"
+                && mgr.wifiSecurity(a) === "psk" && mgr.wifiSecurity(b) === "open" && mgr.wifiSecurity(null) === "unknown",
+                mgr.networkState(a) + "/" + mgr.wifiSecurity(a) + "/" + mgr.wifiSecurity(b)) } },
+        { label: "every security type maps to a word", run: () => {}, check: () => {
+            const n = stage.fakeNetwork("x")
+            const want = { Open: "open", Owe: "owe", StaticWep: "wep", DynamicWep: "wep", WpaPsk: "psk", Wpa2Psk: "psk", Sae: "sae",
+                WpaEap: "eap", Wpa2Eap: "eap", Wpa3SuiteB192: "eap", Leap: "eap" }
+            const bad = Object.keys(want).filter(k => { n.security = WifiSecurityType[k]; return mgr.wifiSecurity(n) !== want[k] })
+            stage.check("every security type maps to a word", bad.length === 0, bad.join(",")) } },
+        { label: "connection states and failure reasons map to words", run: () => {}, check: () => {
+            const states = { Connected: "connected", Connecting: "connecting", Disconnecting: "disconnecting", Disconnected: "disconnected" }
+            const badState = Object.keys(states).filter(k => mgr.connectionWord(ConnectionState[k]) !== states[k])
+            const reasons = { NoSecrets: "needs-password", WifiAuthTimeout: "auth-timeout", WifiClientDisconnected: "client-disconnected",
+                WifiClientFailed: "client-failed", WifiNetworkLost: "network-lost", Unknown: "unknown" }
+            const badReason = Object.keys(reasons).filter(k => mgr.failureKind(ConnectionFailReason[k]) !== reasons[k])
+            stage.check("connection states and failure reasons map to words", badState.length === 0 && badReason.length === 0, badState.concat(badReason).join(",")) } },
+        { label: "a password is sent with connectWithPsk, none with connect", run: () => {}, check: () => {
+            const n = stage.net[1]
+            const r1 = mgr.connectWifi(n, "secret-pass")
+            const r2 = mgr.connectWifi(n, "")
+            stage.check("a password is sent with connectWithPsk, none with connect",
+                r1 && r2 && n.psk === "secret-pass" && n.connects === 1, n.psk + "/" + n.connects) } },
+        { label: "forget refuses a connected network and works on a saved one", run: () => {}, check: () => {
+            const home = stage.net[0], saved = stage.fakeNetwork("Saved"); saved.known = true
+            const refused = mgr.removeSavedWifiNetwork(home)
+            const done = mgr.removeSavedWifiNetwork(saved)
+            stage.check("forget refuses a connected network and works on a saved one",
+                refused === false && done === true && home.forgets === 0 && saved.forgets === 1, home.forgets + "/" + saved.forgets) } },
+        { label: "Wi-Fi auto-connect follows the adapter", run: () => {}, check: () => {
+            const supported = mgr.wifiAutoconnectSupported, on = mgr.wifiAutoconnect
+            mgr.setWifiAutoconnect(false)
+            stage.check("Wi-Fi auto-connect follows the adapter",
+                supported && on && wifiDev.autoconnect === false && mgr.wifiAutoconnect === false, supported + "/" + on + "/" + wifiDev.autoconnect) } },
+        { label: "an adapter without auto-connect support reports it and refuses", run: () => {
+            Networking.devices = { values: [wifiDevNoAuto] }
+        }, check: () => {
+            stage.check("an adapter without auto-connect support reports it and refuses",
+                mgr.wifiAvailable && !mgr.wifiAutoconnectSupported && mgr.setWifiAutoconnect(true) === false && mgr.wifiAdapterAddress === "",
+                mgr.wifiAutoconnectSupported) } },
+        { label: "the internet state maps to a word", run: () => {}, check: () => {
+            const want = { Unknown: "unknown", None: "none", Portal: "portal", Limited: "limited", Full: "full" }
+            const bad = Object.keys(want).filter(k => { Networking.connectivity = NetworkConnectivity[k]; return mgr.internetState !== want[k] })
+            stage.check("the internet state maps to a word", bad.length === 0, bad.join(",")) } },
+        { label: "checking the internet asks the system once, and only when supported", run: () => {}, check: () => {
+            const before = Networking.connectivityChecks
+            const first = mgr.checkInternet()
+            Networking.canCheckConnectivity = false
+            const second = mgr.checkInternet()
+            Networking.canCheckConnectivity = true
+            stage.check("checking the internet asks the system once, and only when supported",
+                first && !second && Networking.connectivityChecks === before + 1, first + "/" + second + "/" + Networking.connectivityChecks) } },
+        { label: "the wired device can be disconnected", run: () => {}, check: () => {
+            Networking.devices = { values: [wifiDev, wiredDev] }
+            const ok = mgr.disconnectWired(wiredDev), none = mgr.disconnectWired(null)
+            stage.check("the wired device can be disconnected", ok && !none && wiredDev.disconnects === 1, wiredDev.disconnects) } },
+        { label: "a wired device connects only when its cable gives it a network", run: () => {}, check: () => {
+            const none = mgr.connectWired(wiredDev)
+            const net = stage.fakeNetwork("Wired connection 1")
+            wiredDev.network = net
+            const ok = mgr.connectWired(wiredDev)
+            net.stateChanging = true
+            const busy = mgr.connectWired(wiredDev)
+            wiredDev.network = null
+            stage.check("a wired device connects only when its cable gives it a network",
+                none === false && ok === true && busy === false && net.connects === 1 && mgr.connectWired(null) === false, none + "/" + ok + "/" + busy + "/" + net.connects) } },
+        { label: "a Bluetooth adapter is found with its name", run: () => {
+            btAdapter.devices = { values: [btDevice] }
+            Bluetooth.adapters = { values: [btAdapter] }
+            Bluetooth.defaultAdapter = btAdapter
+        }, check: () => {
+            stage.check("a Bluetooth adapter is found with its name",
+                mgr.bluetoothAvailable && mgr.bluetoothAdapterName === "laptop" && mgr.bluetoothDevices.length === 1,
+                mgr.bluetoothAvailable + "/" + mgr.bluetoothAdapterName) } },
+        { label: "Bluetooth states and battery map to plain values", run: () => {}, check: () => {
+            const words = {}
+            ;["Disconnected", "Connected", "Disconnecting", "Connecting"].forEach(k => { btDevice.state = BluetoothDeviceState[k]; words[k] = mgr.bluetoothStateWord(btDevice) })
+            const noBattery = mgr.bluetoothBattery(btDevice)
+            btDevice.batteryAvailable = true
+            const battery = mgr.bluetoothBattery(btDevice)
+            stage.check("Bluetooth states and battery map to plain values",
+                words.Disconnected === "disconnected" && words.Connected === "connected" && words.Disconnecting === "disconnecting"
+                && words.Connecting === "connecting" && noBattery === -1 && battery === 0.8 && mgr.bluetoothBattery(null) === -1,
+                JSON.stringify(words) + "/" + noBattery + "/" + battery) } },
+        { label: "device details change only a paired device and refuse bad names", run: () => {}, check: () => {
+            const unpaired = mgr.renameBluetooth(btDevice, "Left") || mgr.setBluetoothTrusted(btDevice, true) || mgr.setBluetoothWakeAllowed(btDevice, true)
+            btDevice.paired = true
+            const renamed = mgr.renameBluetooth(btDevice, "  Desk buds  ")
+            const empty = mgr.renameBluetooth(btDevice, "   ")
+            const long = mgr.renameBluetooth(btDevice, "x".repeat(65))
+            const trusted = mgr.setBluetoothTrusted(btDevice, true)
+            const wake = mgr.setBluetoothWakeAllowed(btDevice, true)
+            const blocked = mgr.setBluetoothBlocked(btDevice, true)
+            const ok = unpaired === false && renamed && empty === false && long === false && btDevice.name === "Desk buds"
+                && trusted && btDevice.trusted && wake && btDevice.wakeAllowed && blocked && btDevice.blocked
+                && mgr.setBluetoothBlocked(null, true) === false && mgr.renameBluetooth(null, "a") === false
+            mgr.setBluetoothBlocked(btDevice, false)
+            btDevice.paired = false
+            btDevice.name = "Buds"
+            stage.check("device details change only a paired device and refuse bad names", ok,
+                [unpaired, renamed, empty, long, btDevice.trusted, btDevice.wakeAllowed].join("/")) } },
+        { label: "discoverable only works while Bluetooth is on", run: () => {}, check: () => {
+            const on = mgr.setBluetoothDiscoverable(true)
+            btAdapter.enabled = false
+            const off = mgr.setBluetoothDiscoverable(false)
+            btAdapter.enabled = true
+            stage.check("discoverable only works while Bluetooth is on",
+                on && btAdapter.discoverable === true && off === false && mgr.bluetoothDiscoverable === true, on + "/" + off) } },
+        { label: "R51: adapter id, visible time and pairing follow the adapter and refuse bad values", run: () => {}, check: () => {
+            const id = mgr.bluetoothAdapterId
+            const time = mgr.setBluetoothDiscoverableTimeout(300)
+            const negative = mgr.setBluetoothDiscoverableTimeout(-1)
+            const huge = mgr.setBluetoothDiscoverableTimeout(99999)
+            const nan = mgr.setBluetoothDiscoverableTimeout("x")
+            const shown = mgr.bluetoothDiscoverableTimeout
+            const pairOff = mgr.setBluetoothPairable(false)
+            const pairState = mgr.bluetoothPairable
+            btAdapter.enabled = false
+            const pairWhileOff = mgr.setBluetoothPairable(true)
+            btAdapter.enabled = true
+            mgr.setBluetoothPairable(true)
+            mgr.setBluetoothDiscoverableTimeout(180)
+            stage.check("R51: adapter id, visible time and pairing follow the adapter and refuse bad values",
+                id === "hci0" && time && !negative && !huge && !nan && shown === 300 && pairOff && pairState === false
+                && pairWhileOff === false && btAdapter.pairable === true,
+                [id, time, negative, huge, nan, shown, pairOff, pairState, pairWhileOff].join("/")) } },
+        { label: "R51: the internet check can be switched off and on only where it is offered", run: () => {}, check: () => {
+            const on = mgr.internetCheckEnabled
+            const off = mgr.setInternetCheckEnabled(false)
+            const afterOff = mgr.internetCheckEnabled
+            Networking.canCheckConnectivity = false
+            const refused = mgr.setInternetCheckEnabled(true)
+            Networking.canCheckConnectivity = true
+            mgr.setInternetCheckEnabled(true)
+            stage.check("R51: the internet check can be switched off and on only where it is offered",
+                on === true && off && afterOff === false && refused === false && Networking.connectivityCheckEnabled === true,
+                [on, off, afterOff, refused].join("/")) } },
+        { label: "cancelling pairing only acts on a device that is pairing", run: () => {}, check: () => {
+            const idle = mgr.cancelBluetoothPair(btDevice)
+            btDevice.pairing = true
+            const busy = mgr.cancelBluetoothPair(btDevice)
+            stage.check("cancelling pairing only acts on a device that is pairing",
+                idle === false && busy === true && btDevice.cancels === 1 && mgr.cancelBluetoothPair(null) === false, idle + "/" + busy + "/" + btDevice.cancels) } },
+        { label: "R57: another app's scan does not show as ours", run: () => {
+            Networking.devices = { values: [wifiDev, wiredDev] }
+            Networking.wifiEnabled = true
+            fakeSettings.controlCentreScanTimeout = 300
+            btAdapter.discovering = true
+            wifiDev.scannerEnabled = true
+        }, check: () => {
+            const quiet = !mgr.bluetoothScanning && !mgr.wifiScanning
+            btAdapter.discovering = false
+            wifiDev.scannerEnabled = false
+            stage.check("R57: another app's scan does not show as ours", quiet, mgr.bluetoothScanning + "/" + mgr.wifiScanning) } },
+        { label: "R57: a Wi-Fi scan survives its flag blinking", run: () => {
+            mgr.startWifiScan()
+            wifiDev.scannerEnabled = false
+            wifiDev.scannerEnabled = true
+        }, check: () => {
+            stage.check("R57: a Wi-Fi scan survives its flag blinking", mgr.wifiScanning && wifiDev.scannerEnabled, mgr.wifiScanning) } },
+        { label: "R57: the Wi-Fi scan still ends at its timeout", delay: 500, run: () => {}, check: () => {
+            stage.check("R57: the Wi-Fi scan still ends at its timeout", !mgr.wifiScanning && !wifiDev.scannerEnabled,
+                mgr.wifiScanning + "/" + wifiDev.scannerEnabled) } },
+        { label: "R57: a Bluetooth scan ends at its timeout after BlueZ restarts discovery", delay: 500, run: () => {
+            mgr.startBluetoothScan()
+            btAdapter.discovering = false
+            btAdapter.discovering = true
+        }, check: () => {
+            stage.check("R57: a Bluetooth scan ends at its timeout after BlueZ restarts discovery", !mgr.bluetoothScanning && !btAdapter.discovering,
+                mgr.bluetoothScanning + "/" + btAdapter.discovering) } },
+        { label: "R57: switching Bluetooth off ends its scan", run: () => {
+            fakeSettings.controlCentreScanTimeout = 10000
+            mgr.startBluetoothScan()
+            btAdapter.enabled = false
+        }, check: () => {
+            const ended = !mgr.bluetoothScanning
+            btAdapter.enabled = true
+            stage.check("R57: switching Bluetooth off ends its scan", ended, mgr.bluetoothScanning) } },
+        { label: "R57: a device list refresh keeps the scan, a lost adapter ends it", run: () => {
+            mgr.startWifiScan()
+            Networking.devices = { values: [wiredDev, wifiDev] }
+        }, check: () => {
+            const kept = mgr.wifiScanning
+            Networking.devices = { values: [wiredDev] }
+            const ended = !mgr.wifiScanning && !wifiDev.scannerEnabled
+            Networking.devices = { values: [wifiDev, wiredDev] }
+            stage.check("R57: a device list refresh keeps the scan, a lost adapter ends it", kept && ended, kept + "/" + ended) } },
+        { label: "R57: Stop ends the scan at once, and a new scan can start", run: () => {
+            mgr.startBluetoothScan()
+            mgr.stopBluetoothScan()
+        }, check: () => {
+            const stopped = !mgr.bluetoothScanning && !btAdapter.discovering
+            const again = mgr.startBluetoothScan() && mgr.bluetoothScanning
+            mgr.startWifiScan()
+            const swapped = mgr.wifiScanning && !mgr.bluetoothScanning && !btAdapter.discovering
+            mgr.stopWifiScan()
+            stage.check("R57: Stop ends the scan at once, and a new scan can start", stopped && again && swapped && !mgr.wifiScanning,
+                [stopped, again, swapped].join("/")) } },
+        { label: "airplane mode turns every radio off and back on", run: () => {
+            Networking.wifiEnabled = true
+            btAdapter.enabled = true
+        }, check: () => {
+            const before = mgr.airplaneMode
+            mgr.setAirplaneMode(true)
+            const during = mgr.airplaneMode
+            const wifiOff = Networking.wifiEnabled === false, btOff = btAdapter.enabled === false
+            mgr.setAirplaneMode(false)
+            stage.check("airplane mode turns every radio off and back on",
+                before === false && during === true && wifiOff && btOff && Networking.wifiEnabled === true && btAdapter.enabled === true && mgr.airplaneMode === false,
+                before + "/" + during + "/" + wifiOff + "/" + btOff) } },
+        { label: "airplane mode off does not force Wi-Fi past a hardware switch", run: () => {}, check: () => {
+            mgr.setAirplaneMode(true)
+            Networking.wifiHardwareEnabled = false
+            mgr.setAirplaneMode(false)
+            const wifi = Networking.wifiEnabled
+            Networking.wifiHardwareEnabled = true
+            stage.check("airplane mode off does not force Wi-Fi past a hardware switch", wifi === false && btAdapter.enabled === true, wifi) } },
+        { label: "a computer with no Bluetooth counts as airplane mode when Wi-Fi is off", run: () => {
+            Bluetooth.defaultAdapter = null
+            Bluetooth.adapters = { values: [] }
+            Networking.wifiEnabled = false
+        }, check: () => {
+            stage.check("a computer with no Bluetooth counts as airplane mode when Wi-Fi is off", !mgr.bluetoothAvailable && mgr.airplaneMode === true, mgr.airplaneMode) } }
+    ]
+
+    property var net: []
+    property int index: -1
+    property bool phaseCheck: false
+
+    Timer {
+        id: pump
+        interval: 40
+        onTriggered: stage.advance()
+    }
+
+    function advance() {
+        const step = steps[index]
+        if (!phaseCheck) {
+            try { if (step.run) step.run() } catch (e) { check(step.label, false, "run threw: " + e) }
+            if (step.check) { phaseCheck = true; pump.interval = step.delay || 40; pump.start(); return }
+        } else {
+            try { step.check() } catch (e) { check(step.label, false, "check threw: " + e) }
+            phaseCheck = false
+        }
+        next()
+    }
+
+    function next() {
+        pump.interval = 40
+        index++
+        if (index >= steps.length) { console.log("HARNESS_DONE"); finished(); return }
+        pump.start()
+    }
+
+    Component.onCompleted: Qt.callLater(next)
+}

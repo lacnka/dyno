@@ -1,0 +1,175 @@
+import QtQuick
+import "project"
+import "project/components/theme"
+import "project/components/popup"
+
+// The REAL Weather popup (R74) with real clicks: the sky moves for five seconds and then rests,
+// an hour in the ribbon shows that hour, refresh goes back to now, and every state fits its place.
+Item {
+    id: stage
+    width: 500
+    height: 480
+    signal finished()
+    signal clickRequested(real x, real y)
+
+    QtObject {
+        id: prefs
+PREFS_PROPS
+    }
+
+    ColorManager { id: palette; themeId: appSettings.paletteKey; appearanceMode: appSettings.appearanceMode }
+    IslandSettings { id: appSettings; preferences: prefs; colorManager: palette }
+
+    QtObject {
+        id: weather
+        property string status: "ready"
+        property string errorMessage: ""
+        property bool hasForecast: true
+        property string locationLabel: "Jakarta, Indonesia"
+        property string requestKey: "a"
+        property var asked: []
+        function refresh(force) { asked = asked.concat([force === true]) }
+
+        property var currentWeather: ({ temperature_2m: 26.6, apparent_temperature: 30.2, relative_humidity_2m: 88,
+            wind_speed_10m: 14.4, weather_code: 63, is_day: 1 })
+        property var hourlyForecast: [63, 63, 61, 61, 3, 3, 0, 0, 0, 0, 0, 0].map((code, i) => ({
+            time: String((14 + i) % 24).padStart(2, "0") + ":00", temperature: 27 - i, precipitation: 90 - 5 * i,
+            code: code, isDay: i < 4 }))
+        property var dailyForecast: [63, 95, 3, 0, 1].map((code, i) => ({
+            day: ["Thu", "Fri", "Sat", "Sun", "Mon"][i], date: "2026-12-" + (24 + i), code: code,
+            maximum: 31 + i, minimum: 24 }))
+    }
+
+    WeatherPopup {
+        id: popup
+        settings: appSettings
+        manager: weather
+        active: false
+    }
+
+    function check(label, ok, detail) {
+        console.log("RESULT " + JSON.stringify({ label: label, ok: !!ok, detail: detail === undefined ? "" : String(detail) }))
+    }
+
+    function all(item, name, out) {
+        if (item.objectName === name)
+            out.push(item)
+        for (let i = 0; i < item.children.length; ++i)
+            all(item.children[i], name, out)
+        return out
+    }
+    function one(name) { return all(popup, name, [])[0] }
+
+    function click(item) {
+        const p = item.mapToItem(stage, item.width / 2, item.height / 2)
+        stage.clickRequested(p.x, p.y)
+    }
+
+    // Every text on show ends inside its own box and inside the popup, and is not cut off
+    // unless it may be.
+    function misfits(item, out) {
+        if (!item.visible || item.opacity === 0)
+            return out
+        if (item.text !== undefined && item.contentWidth !== undefined && item.text !== "") {
+            const right = item.mapToItem(popup, Math.min(item.contentWidth, item.width), 0).x
+            const bottom = item.mapToItem(popup, 0, item.contentHeight).y
+            if (item.truncated || item.contentWidth > item.width + 0.5 || right > popup.width - 20 || bottom > popup.height)
+                out.push(item.text)
+        }
+        for (let i = 0; i < item.children.length; ++i)
+            misfits(item.children[i], out)
+        return out
+    }
+
+    // Texts side by side in the ribbon and in the days keep apart.
+    function crowded(item) {
+        const boxes = []
+        const walk = it => {
+            if (!it.visible)
+                return
+            if (it.text !== undefined && it.contentWidth !== undefined && it.text !== "") {
+                const a = it.mapToItem(popup, 0, 0)
+                boxes.push({ t: it.text, x: a.x, y: a.y, w: it.contentWidth, h: it.height })
+            }
+            for (let i = 0; i < it.children.length; ++i)
+                walk(it.children[i])
+        }
+        walk(popup)
+        const bad = []
+        boxes.forEach((a, i) => boxes.slice(i + 1).forEach(b => {
+            if (a.x < b.x + b.w + 2 && b.x < a.x + a.w + 2 && a.y < b.y + b.h - 1 && b.y < a.y + a.h - 1)
+                bad.push(a.t + " / " + b.t)
+        }))
+        return bad
+    }
+
+    readonly property var sky: stage.one("weatherSky")
+    property real opened: 0
+
+    property var steps: [
+        { wait: 50, run: () => { stage.check("closed: the sky rests and nothing is fetched", !stage.sky.settling && weather.asked.length === 0, weather.asked)
+                popup.active = true; stage.opened = Date.now() } },
+        { wait: 700, run: () => { stage.check("opening fetches once and moves the sky", stage.sky.settling && weather.asked.length === 1 && weather.asked[0] === false,
+                stage.sky.settling + " " + weather.asked) } },
+        { wait: 200, run: () => { stage.check("now: rounded, feels like, humidity, wind", stage.one("weatherTemperature").text === "27°"
+                && stage.one("weatherDetails").text === "Feels 30° · 88% · 14 km/h", stage.one("weatherTemperature").text + " | " + stage.one("weatherDetails").text) } },
+        { wait: 50, run: () => { stage.check("one sentence each for the hours and the days", stage.one("weatherHoursSentence").text === "Rain easing around 18:00"
+                && stage.one("weatherDaysSentence").text === "Dry again from Saturday", stage.one("weatherHoursSentence").text + " | " + stage.one("weatherDaysSentence").text)
+                stage.click(stage.all(popup, "weatherHour", [])[7]) } },
+        { wait: 200, run: () => { stage.check("a click on an hour shows that hour and its sky", stage.one("weatherDetails").text === "21:00 · 55% chance of rain"
+                && stage.one("weatherTemperature").text === "20°" && stage.sky.look.scene === "night",
+                stage.one("weatherDetails").text + " " + stage.one("weatherTemperature").text + " " + stage.sky.look.scene)
+                stage.click(stage.one("weatherRefresh")) } },
+        { wait: 200, run: () => { stage.check("refresh asks again, goes back to now and moves the sky", weather.asked.length === 2 && weather.asked[1] === true
+                && stage.one("weatherTemperature").text === "27°" && stage.sky.look.scene === "rain" && stage.sky.settling,
+                weather.asked + " " + stage.one("weatherTemperature").text + " " + stage.sky.settling); stage.opened = Date.now() } },
+        { wait: 5300, run: () => { stage.check("after five seconds the sky is still", !stage.sky.settling && stage.sky.settle === 1 && stage.sky.time === 1,
+                stage.sky.settle) } },
+        { wait: 50, run: () => { popup.active = false; popup.active = true; popup.active = false } },
+        { wait: 100, run: () => { stage.check("closing stops the sky at once", !stage.sky.settling && stage.sky.settle === 1, stage.sky.settling)
+                prefs.animationsEnabled = false; popup.active = true } },
+        { wait: 300, run: () => { stage.check("without motion the sky never moves", !stage.sky.settling && stage.sky.settle === 1, stage.sky.settling)
+                weather.status = "error"; weather.errorMessage = "Network connection failed." } },
+        { wait: 100, run: () => { stage.check("a refresh that failed keeps the forecast and says so", stage.one("weatherTemperature").visible
+                && stage.one("weatherFooter").text === "Not updated. Network connection failed.", stage.one("weatherFooter").text)
+                weather.hasForecast = false } },
+        { wait: 100, run: () => { stage.check("no forecast: the reason, a hint and a button", stage.one("weatherProblem").visible && stage.misfits(popup, []).length === 0
+                && stage.one("weatherProblem").text.indexOf("Check that you are online") > 0 && !stage.one("weatherRefresh").visible, stage.misfits(popup, []) + stage.one("weatherProblem").text)
+                stage.click(stage.one("weatherRetry")) } },
+        { wait: 100, run: () => { stage.check("Try again asks again", weather.asked[weather.asked.length - 1] === true, weather.asked)
+                weather.errorMessage = "Set a location in Settings > Weather." } },
+        { wait: 100, run: () => { stage.check("the reason is not said twice", stage.one("weatherProblem").text === "Set a location in Settings > Weather.", stage.one("weatherProblem").text)
+                weather.status = "loading"; weather.errorMessage = "" } },
+        { wait: 100, run: () => { stage.check("loading: no numbers", !stage.one("weatherTemperature").visible && !stage.one("weatherProblem").visible && stage.misfits(popup, []).length === 0, stage.misfits(popup, []))
+                weather.status = "ready"; weather.hasForecast = true } },
+        ...[340, 360, 380, 460].map(w => ({ wait: 150, run: () => { prefs.weatherPopupWidth = w } })).reduce((list, step, i) => list.concat([step, { wait: 100, run: () => {
+                const bad = stage.misfits(popup, []).concat(stage.crowded(popup))
+                stage.check("every text fits at " + popup.width + " px", bad.length === 0, bad.join(", ")) } }]), []),
+        { wait: 150, run: () => { prefs.weatherPopupWidth = 340; prefs.boldText = true
+                weather.hourlyForecast = weather.hourlyForecast.map((h, i) => Object.assign({}, h, { time: ((14 + i) % 12 || 12) + (i < 10 ? " PM" : " AM"), temperature: -12 - i }))
+                weather.currentWeather = Object.assign({}, weather.currentWeather, { temperature_2m: -12.4, apparent_temperature: -20, wind_speed_10m: 104, relative_humidity_2m: 100 })
+                weather.dailyForecast = [73, 73, 73, 0, 71].map((code, i) => ({ day: ["Sat", "Sun", "Mon", "Tue", "Wed"][i], date: "2026-12-" + (26 + i), code: code, maximum: -11 + i, minimum: -24 - i })) } },
+        { wait: 150, run: () => { const bad = stage.misfits(popup, []).concat(stage.crowded(popup))
+                stage.check("the 12-hour clock, frost and Wednesday fit at 340 px", bad.length === 0 && stage.one("weatherTemperature").text === "−12°", bad.join(", ") + stage.one("weatherTemperature").text)
+                weather.locationLabel = "Kecamatan Tanjung Priok, Daerah Khusus Ibukota Jakarta, Indonesia" } },
+        { wait: 150, run: () => { const p = stage.one("weatherPlace")
+                stage.check("a long place name is cut short inside the popup", p.truncated && p.mapToItem(popup, p.width, 0).x <= popup.width - 20, p.truncated)
+                stage.finished() } }
+    ]
+
+    property int at: -1
+    Timer {
+        id: next
+        interval: 100
+        running: true
+        onTriggered: {
+            if (stage.at >= 0)
+                stage.steps[stage.at].run()
+            stage.at++
+            if (stage.at < stage.steps.length) {
+                interval = stage.steps[stage.at].wait
+                start()
+            }
+        }
+    }
+}

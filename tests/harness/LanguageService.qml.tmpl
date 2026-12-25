@@ -1,0 +1,143 @@
+import QtQuick
+import Quickshell.Io
+import Quickshell.Hyprland
+import "project/components/services"
+
+// Drives the REAL LanguageManager (keyboard picture files, system language,
+// fcitx5, dictionaries) against a fake system.
+Item {
+    id: stage
+    signal finished()
+
+    LanguageManager {
+        id: mgr
+        symbolsDirectory: "/xkb/symbols"
+    }
+
+    property var res: []
+    property var held: null
+    property int marks: 0
+    function calls(word) { return FakeSystem.log.filter(l => l.indexOf(word) >= 0) }
+
+    function report(label, ok, detail) {
+        console.log("RESULT " + JSON.stringify({ label: label, ok: !!ok, detail: detail === undefined ? "" : String(detail) }))
+    }
+
+    readonly property string deText: 'default xkb_symbols "basic" { include "latin" name[Group1]="German"; key <TLDE> {[ dead_circumflex, degree ]}; key <AD06> {[ z, Z ]}; include "level3(ralt_switch)" };\n'
+        + 'xkb_symbols "nodeadkeys" { include "de(basic)" name[Group1]="German (no dead keys)"; key <TLDE> {[ asciicircum, degree ]}; };'
+    readonly property string latinText: 'default xkb_symbols "basic" { key <AD01> {[ q, Q, at ]}; key <AD06> {[ y, Y ]}; key <AC10> {[ odiaeresis, Odiaeresis ]}; };'
+
+    readonly property var steps: [
+        { label: "picture: the first look asks for the layout's file", wait: 300,
+          run: () => { FakeSystem.files["/xkb/symbols/de"] = stage.deText; stage.res = [mgr.previewFor("de(nodeadkeys)")] },
+          check: () => ({ ok: JSON.stringify(stage.res[0].missing) === '["de"]' && stage.calls("cat -- /xkb/symbols/de").length === 1 && mgr.symbolFiles.de === stage.deText,
+              detail: JSON.stringify(stage.res[0].missing) + " " + FakeSystem.log.join("|") }) },
+        { label: "picture: then the files it includes, but never skipped ones (level3)", wait: 300,
+          run: () => { FakeSystem.files["/xkb/symbols/latin"] = stage.latinText; stage.res = [mgr.previewFor("de(nodeadkeys)")] },
+          check: () => ({ ok: JSON.stringify(stage.res[0].missing) === '["latin"]' && stage.calls("latin").length === 1 && stage.calls("level3").length === 0,
+              detail: FakeSystem.log.join("|") }) },
+        { label: "picture: with every file read the keys are known", wait: 100,
+          run: () => { stage.marks = FakeSystem.log.length; stage.res = [mgr.previewFor("de(nodeadkeys)")] },
+          check: () => ({ ok: stage.res[0].missing.length === 0 && stage.res[0].name === "German (no dead keys)"
+                && JSON.stringify(stage.res[0].keys.AD06) === '["z","Z"]' && JSON.stringify(stage.res[0].keys.TLDE) === '["asciicircum","degree"]'
+                && FakeSystem.log.length === stage.marks,
+              detail: JSON.stringify(stage.res[0]) }) },
+        { label: "picture: a missing file is read once, remembered as empty and reported", wait: 300,
+          run: () => { mgr.previewFor("zz"); mgr.previewFor("zz") },
+          check: () => ({ ok: mgr.symbolFiles.zz === "" && stage.calls("/xkb/symbols/zz").length === 1, detail: FakeSystem.log.join("|") }) },
+        { label: "picture: a file name with a path in it is never read", wait: 200,
+          run: () => { stage.marks = FakeSystem.log.length; mgr.readSymbolFiles(["../../etc/shadow", "a b"]) },
+          check: () => ({ ok: FakeSystem.log.length === stage.marks, detail: FakeSystem.log.slice(stage.marks).join("|") }) },
+
+        { label: "locale: the language, formats and installed languages are read", wait: 300,
+          run: () => { FakeSystem.localeValues = { LANG: "en_US.UTF-8", LC_TIME: "en_GB.UTF-8" }; mgr.refreshLocale() },
+          check: () => ({ ok: mgr.localeLoaded && mgr.localeAvailable && mgr.locale.LANG === "en_US.UTF-8" && mgr.locale.LC_TIME === "en_GB.UTF-8"
+                && JSON.stringify(mgr.locales) === '["C.UTF-8","de_DE.UTF-8","en_US.UTF-8","id_ID.UTF-8"]', detail: JSON.stringify(mgr.locale) + JSON.stringify(mgr.locales) }) },
+        { label: "locale: a change keeps the other settings and asks localectl, with no password in the command", wait: 400,
+          run: () => { stage.res = [mgr.setLocale({ LANG: "id_ID.UTF-8" })] },
+          check: () => ({ ok: stage.res[0] === true && stage.calls("localectl set-locale LANG=id_ID.UTF-8 LC_TIME=en_GB.UTF-8").length === 1
+                && mgr.locale.LANG === "id_ID.UTF-8" && mgr.localeChanged && mgr.localeMessage.indexOf("Log out") >= 0 && !mgr.localeBusy,
+              detail: FakeSystem.log.join("|") + " / " + mgr.localeMessage }) },
+        { label: "locale: an invalid locale is refused before anything runs", wait: 100,
+          run: () => { stage.marks = FakeSystem.log.length; stage.res = [mgr.setLocale({ LANG: "id_ID.UTF-8; reboot" }), mgr.setLocale({ LC_ALL: "C" })] },
+          check: () => ({ ok: stage.res.every(r => r === false) && FakeSystem.log.length === stage.marks && mgr.localeMessage === "That language is not valid.", detail: mgr.localeMessage }) },
+        { label: "locale: while the password window is open a second change is refused", wait: 200,
+          run: () => { FakeSystem.localeHang = true; stage.res = [mgr.setLocale({ LC_TIME: "de_DE.UTF-8" }), mgr.setLocale({ LC_TIME: "id_ID.UTF-8" })] },
+          check: () => ({ ok: stage.res[0] === true && stage.res[1] === false && mgr.localeBusy && mgr.localeMessage.indexOf("password") >= 0, detail: mgr.localeMessage }) },
+        { label: "locale: a refused password (no polkit agent) is explained", wait: 300,
+          run: () => { FakeSystem.localeHang = false; FakeSystem.finish(mgr.commands.current, 1, "", "Failed to issue method call: Interactive authentication required.") },
+          check: () => ({ ok: !mgr.localeBusy && mgr.localeMessage.indexOf("polkit agent") >= 0, detail: mgr.localeMessage }) },
+        { label: "locale: without localed the page says so and changes nothing", wait: 300,
+          run: () => { FakeSystem.localeExit = 1; FakeSystem.localeError = "Failed to connect to bus: No such file or directory"; mgr.refreshLocale() },
+          check: () => ({ ok: !mgr.localeAvailable && mgr.localeMessage.indexOf("systemd-localed") >= 0 && mgr.setLocale({ LANG: "C" }) === false, detail: mgr.localeMessage }) },
+
+        { label: "fcitx5: state, group, current and available input methods are read", wait: 500,
+          run: () => { mgr.refreshFcitx() },
+          check: () => ({ ok: mgr.fcitxChecked && mgr.fcitxRunning && mgr.fcitxState === 2 && mgr.fcitxGroup === "Default" && mgr.fcitxCurrent === "keyboard-us"
+                && JSON.stringify(mgr.fcitxItems.map(e => e.name)) === '["keyboard-us","mozc"]' && mgr.fcitxMethods.length === 3,
+              detail: JSON.stringify(mgr.fcitxItems) + " " + mgr.fcitxMethods.length + " " + mgr.fcitxMessage }) },
+        { label: "fcitx5: adding an input method writes the whole group", wait: 600,
+          run: () => { stage.res = [mgr.fcitxAdd("pinyin")] },
+          check: () => ({ ok: stage.res[0] === true && stage.calls("SetInputMethodGroupInfo ssa(ss) Default keyboard-us 3 keyboard-us  mozc  pinyin ").length === 1
+                && JSON.stringify(mgr.fcitxItems.map(e => e.name)) === '["keyboard-us","mozc","pinyin"]' && mgr.fcitxMessage === "Input method added.",
+              detail: stage.calls("SetInput").join("|") + " " + mgr.fcitxMessage }) },
+        { label: "fcitx5: moving and removing change the order", wait: 900,
+          run: () => { stage.res = [mgr.fcitxMoveTo("pinyin", 1)] },
+          check: () => ({ ok: stage.res[0] === true && JSON.stringify(mgr.fcitxItems.map(e => e.name)) === '["keyboard-us","pinyin","mozc"]', detail: JSON.stringify(mgr.fcitxItems) }) },
+        { label: "fcitx5: removing takes it out", wait: 900,
+          run: () => { stage.res = [mgr.fcitxRemove("mozc")] },
+          check: () => ({ ok: stage.res[0] === true && JSON.stringify(mgr.fcitxItems.map(e => e.name)) === '["keyboard-us","pinyin"]', detail: JSON.stringify(mgr.fcitxItems) }) },
+        { label: "fcitx5: unknown, duplicate, unsafe or last-entry changes are refused", wait: 100,
+          run: () => { stage.marks = stage.calls("SetInput").length; stage.res = [mgr.fcitxAdd("pinyin"), mgr.fcitxAdd("a;b"), mgr.fcitxRemove("nope"), mgr.fcitxMoveTo("nope", 0)] },
+          check: () => ({ ok: stage.res.every(r => r === false) && stage.calls("SetInput").length === stage.marks, detail: JSON.stringify(stage.res) }) },
+        { label: "fcitx5: toggling, and an input method chosen elsewhere is seen", wait: 900,
+          run: () => { FakeSystem.fcitxCurrentName = "pinyin"; mgr.fcitxToggle() },
+          check: () => ({ ok: mgr.fcitxCurrent === "pinyin" && mgr.fcitxState === 1, detail: mgr.fcitxCurrent + "/" + mgr.fcitxState }) },
+        { label: "fcitx5: a refused change is reported and unlocks", wait: 400,
+          run: () => { FakeSystem.fcitxSetExit = 1; stage.res = [mgr.fcitxAdd("mozc")] },
+          check: () => ({ ok: stage.res[0] === true && !mgr.fcitxBusy && mgr.fcitxMessage.indexOf("Access denied") >= 0, detail: mgr.fcitxMessage }) },
+        { label: "fcitx5: not running is shown as such", wait: 400,
+          run: () => { FakeSystem.fcitxSetExit = 0; FakeSystem.fcitxUp = false; mgr.refreshFcitx() },
+          check: () => ({ ok: mgr.fcitxChecked && !mgr.fcitxRunning && mgr.fcitxMessage === "fcitx5 is not running." && mgr.fcitxAdd("mozc") === false, detail: mgr.fcitxMessage }) },
+        { label: "fcitx5: Start runs fcitx5 in the background and looks again", wait: 3000,
+          run: () => { FakeSystem.fcitxUp = true; mgr.startFcitx() },
+          check: () => ({ ok: stage.calls("detached:fcitx5 -d").length === 1 && mgr.fcitxRunning, detail: FakeSystem.log.slice(-3).join("|") }) },
+
+        { label: "dictionaries: installed spelling dictionaries are listed (hyphenation left out)", wait: 300,
+          run: () => { mgr.refreshDictionaries() },
+          check: () => ({ ok: mgr.dictionariesLoaded && JSON.stringify(mgr.dictionaries.map(d => d.file)) === '["en_US","de_DE_frami"]', detail: JSON.stringify(mgr.dictionaries) }) }
+    ]
+
+    property int index: -1
+    property bool checking: false
+
+    Timer { id: pump; repeat: false; onTriggered: stage.advance() }
+
+    function advance() {
+        const step = steps[index]
+        if (!checking) {
+            try { step.run() } catch (e) { report(step.label, false, "run threw: " + e) }
+            checking = true
+            pump.interval = step.wait || 100
+            pump.start()
+            return
+        }
+        checking = false
+        try {
+            const r = step.check()
+            report(step.label, r.ok, r.detail)
+        } catch (e) {
+            report(step.label, false, "check threw: " + e)
+        }
+        next()
+    }
+
+    function next() {
+        index++
+        if (index >= steps.length) { console.log("HARNESS_DONE"); finished(); return }
+        pump.interval = 10
+        pump.start()
+    }
+
+    Component.onCompleted: { FakeSystem.reset(); Qt.callLater(next) }
+}

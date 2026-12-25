@@ -1,0 +1,18 @@
+[
+  {"name": "idle", "actions": []},
+  {"name": "open", "actions": ["traymenu:open"]},
+  {"name": "submenu", "actions": ["traymenu:click:More"]},
+  {"name": "back", "actions": ["traymenu:click:More"]},
+  {"name": "disabled-click", "actions": ["traymenu:click:Disabled"]},
+  {"name": "into-submenu", "actions": ["traymenu:click:More"]},
+  {"name": "deep-click", "actions": ["traymenu:click:Deep option"]},
+  {"name": "reopen", "actions": ["traymenu:open"]},
+  {"name": "quit", "actions": ["traymenu:click:Quit"]},
+  {"name": "open-again", "actions": ["traymenu:open"]},
+  {"name": "outside", "actions": ["traymenu:outside"]},
+  {"name": "open-then-popup", "actions": ["traymenu:open", "req:control-centre"]},
+  {"name": "popup-closed", "actions": ["none", "close"]},
+  {"name": "long", "actions": ["traymenu:long"]},
+  {"name": "long-end", "actions": ["traymenu:scrollend"]},
+  {"name": "long-click", "actions": ["traymenu:click:Update 40"]}
+]

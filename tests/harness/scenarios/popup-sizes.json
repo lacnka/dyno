@@ -1,0 +1,109 @@
+[
+{
+"name": "initial",
+"actions": [
+"cfg:moduleCloseDelay=600000",
+"notif:3"
+]
+},
+  {
+"name": "module-open",
+"actions": [
+"open"
+]
+},
+  {
+"name": "default:calendar-clock",
+"actions": [
+"req:calendar-clock"
+]
+},
+  {
+"name": "off-1",
+"actions": [
+"req:calendar-clock"
+]
+},
+  {
+"name": "default:weather",
+"actions": [
+"req:weather"
+]
+},
+  {
+"name": "off-2",
+"actions": [
+"req:weather"
+]
+},
+  {
+"name": "default:notifications",
+"actions": [
+"notif:toggle"
+]
+},
+  {
+"name": "off-3",
+"actions": [
+"notif:toggle"
+]
+},
+  {
+"name": "resize",
+"actions": [
+"pref:calendarPopupWidth=460",
+"pref:weatherPopupWidth=340",
+"pref:notificationsPopupWidth=520",
+"pref:popupGap=30"
+]
+},
+  {
+"name": "sized:calendar-clock",
+"actions": [
+"req:calendar-clock"
+]
+},
+  {
+"name": "off-4",
+"actions": [
+"req:calendar-clock"
+]
+},
+  {
+"name": "sized:weather",
+"actions": [
+"req:weather"
+]
+},
+  {
+"name": "off-5",
+"actions": [
+"req:weather"
+]
+},
+  {
+"name": "sized:notifications",
+"actions": [
+"notif:toggle"
+]
+},
+  {
+"name": "off-6",
+"actions": [
+"notif:toggle"
+]
+},
+  {
+"name": "weather-long-place",
+"actions": [
+"weather:long-place",
+"req:weather"
+]
+},
+  {
+"name": "weather-long-place-off",
+"actions": [
+"req:weather"
+]
+}
+]

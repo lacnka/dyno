@@ -1,0 +1,191 @@
+import QtQuick
+import "project"
+import "project/components"
+import "project/components/theme"
+import "project/components/popup"
+import "project/components/services"
+
+// The REAL Calendar popup with the real ReminderManager (no file): adding,
+// refusing, dots, done, editing, deleting, closing, and the clock timer that
+// runs only while the popup is open with world clocks (R55), and the Timer
+// and Stopwatch cards in the reminders' place (R63).
+Item {
+    id: stage
+    width: 420
+    height: 760
+    signal finished()
+
+    QtObject {
+        id: prefs
+PREFS_PROPS
+    }
+
+    ColorManager { id: palette; themeId: appSettings.paletteKey; appearanceMode: appSettings.appearanceMode }
+    IslandSettings { id: appSettings; preferences: prefs; colorManager: palette }
+
+    ReminderManager { id: rm }
+
+    // Alarms, timer and stopwatch (R63) with a silent stand-in for sounds.
+    QtObject { id: quiet; signal ringTimedOut(string key); function ring(k, e, t) { return true } function stopRing(k) {} }
+    AlarmManager { id: am; preferences: prefs; sounds: quiet }
+
+    CalendarPopup {
+        id: cal
+        x: 20; y: 20
+        settings: appSettings
+        reminders: rm
+        alarms: am
+        active: true
+    }
+
+    readonly property date tomorrow: {
+        const d = new Date()
+        return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)
+    }
+    readonly property date after: new Date(stage.tomorrow.getTime() + 24.5 * 3600000)
+
+    function check(label, ok, detail) {
+        console.log("RESULT " + JSON.stringify({ label: label, ok: !!ok, detail: detail === undefined ? "" : String(detail) }))
+    }
+
+    property var mark: null
+
+    readonly property var steps: [
+        { label: "start", run: () => { prefs.worldClocksJson = '["Asia/Tokyo","Europe/Paris"]'; rm.loadText("[]"); cal.selectDate(stage.tomorrow) }, wait: 100, check: () => {
+            stage.check("an empty day says how to add a reminder", cal.dayItems.length === 0 && !cal.editing && appSettings.calendarWorldClockZones.length === 2,
+                JSON.stringify(cal.dayItems)) } },
+
+        { label: "clocks tick", run: () => { stage.mark = cal.tick }, wait: 1300, check: () => {
+            stage.check("with world clocks shown the hands move every second", cal.tick.getTime() !== stage.mark.getTime(), cal.tick) } },
+
+        { label: "new", run: () => { cal.addReminder() }, wait: 300, check: () => {
+            stage.check("+ opens an empty form for the chosen day", cal.editing && cal.editor !== null && cal.editor.title === "" && !cal.editor.editing
+                && cal.editor.day.getDate() === stage.tomorrow.getDate(), cal.editor ? cal.editor.day : "no editor") } },
+
+        { label: "clocks rest while editing", run: () => { stage.mark = cal.tick }, wait: 1300, check: () => {
+            stage.check("under the form the clock timer stops", cal.tick.getTime() === stage.mark.getTime(), cal.tick) } },
+
+        { label: "no title", run: () => { cal.editor.save() }, wait: 100, check: () => {
+            stage.check("a form without a title is refused in words and stays open",
+                cal.editing && cal.editor.error === "Give the reminder a title." && rm.list.length === 0, cal.editor.error) } },
+
+        { label: "save", run: () => {
+            const field = stage.find(cal.editor, "reminderTitle")
+            field.text = "Water the plants"
+            cal.editor.repeat = "weekly"
+            cal.editor.colour = "green"
+            cal.editor.save() }, wait: 300, check: () => {
+            const r = rm.list[0]
+            stage.check("Add saves it and closes the form",
+                !cal.editing && rm.list.length === 1 && r.title === "Water the plants" && r.repeat === "weekly" && r.colour === "green", JSON.stringify(r))
+            stage.check("the day lists it and its date has a green dot",
+                cal.dayItems.length === 1 && (cal.dayDots[stage.tomorrow.getDate()] || []).join() === "green"
+                    || (stage.tomorrow.getMonth() !== cal.displayedMonth),
+                JSON.stringify(cal.dayDots)) } },
+
+        { label: "one-off", run: () => {
+            cal.addReminder()
+            stage.find(cal.editor, "reminderTitle").text = "Post the letter"
+            stage.find(cal.editor, "reminderTime").text = "7:5"
+            cal.editor.save() }, wait: 300, check: () => {
+            const r = rm.list.find(x => x.title === "Post the letter")
+            stage.check("a short time like 7:5 is read as 07:05", r && r.at.slice(-5) === "07:05", r ? r.at : "not saved") } },
+
+        { label: "done", run: () => { rm.setDone(rm.list.find(x => x.title === "Post the letter").id, true) }, wait: 100, check: () => {
+            const item = cal.dayItems.find(x => x.reminder.title === "Post the letter")
+            stage.check("a done reminder stays on its day, marked done", item && item.reminder.done === true, JSON.stringify(item)) } },
+
+        { label: "edit", run: () => { cal.openEditor({ id: rm.list[0].id, title: rm.list[0].title, notes: "", at: rm.list[0].at, allDay: false, repeat: "weekly", early: 0, colour: "green" }) }, wait: 300, check: () => {
+            stage.check("a reminder opens in its form with Save and Delete", cal.editing && cal.editor.editing && cal.editor.title === "Water the plants", cal.editor ? cal.editor.title : "") } },
+
+        { label: "escape", run: () => { cal.closeEditor() }, wait: 300, check: () => {
+            stage.check("closing the form changes nothing", !cal.editing && rm.list.length === 2, rm.list.length) } },
+
+        { label: "delete", run: () => { cal.openEditor({ id: rm.list[0].id, title: "x", at: rm.list[0].at }) }, wait: 300, check: () => {} },
+        { label: "delete 2", run: () => { cal.editor.remove() }, wait: 300, check: () => {
+            stage.check("Delete Reminder removes it", !cal.editing && rm.list.length === 1 && rm.list[0].title === "Post the letter", rm.list.length) } },
+
+        { label: "close popup", run: () => { cal.addReminder(); cal.active = false }, wait: 300, check: () => {
+            stage.check("closing the popup closes the form", !cal.editing, cal.editing) } },
+
+        { label: "closed clocks", run: () => { stage.mark = cal.tick }, wait: 1300, check: () => {
+            stage.check("with the popup closed the clock timer does not run", cal.tick.getTime() === stage.mark.getTime(), cal.tick) } },
+
+        { label: "no clocks", run: () => { prefs.worldClocksJson = "[]"; cal.active = true; stage.mark = cal.tick }, wait: 1300, check: () => {
+            stage.check("without world clocks the timer does not run either", cal.tick.getTime() === stage.mark.getTime(), cal.tick) } },
+
+        { label: "timer card", run: () => { cal.showCard("timer") }, wait: 200, check: () => {
+            const presets = stage.find(cal, "timerPresets")
+            stage.check("Timer shows the presets in the reminders' place",
+                cal.cardMode === "timer" && presets && presets.visible && !stage.find(cal, "timerFace").visible, cal.cardMode) } },
+
+        { label: "timer runs", run: () => { am.startTimer(5 * 60000, "") }, wait: 200, check: () => {
+            stage.check("a started timer shows its face instead of the presets",
+                stage.find(cal, "timerFace").visible && !stage.find(cal, "timerPresets").visible, JSON.stringify(am.timer)) } },
+
+        { label: "stopwatch card", run: () => { cal.showCard("stopwatch"); am.startStopwatch() }, wait: 200, check: () => {
+            const chip = stage.find(cal, "cardSwitch-timer")
+            stage.check("Stopwatch shows its face and the running timer's chip has a dot",
+                stage.find(cal, "stopwatchFace").visible && !stage.find(cal, "timerFace").visible
+                    && chip && chip.children[0].text.indexOf("•") === 0, chip ? chip.children[0].text : "no chip") } },
+
+        { label: "back to reminders", run: () => { cal.showCard("stopwatch") }, wait: 200, check: () => {
+            stage.check("pressing the chosen chip again goes back to the reminders",
+                cal.cardMode === "reminders" && !stage.find(cal, "stopwatchFace").visible, cal.cardMode)
+            am.cancelTimer()
+            am.resetStopwatch() } },
+
+        // R75: another day opened as far down as the day before was scrolled.
+        { label: "two full days", run: () => {
+            const items = []
+            for (const day of [stage.tomorrow, stage.after])
+                for (let n = 0; n < 12; ++n)
+                    items.push({ id: "r" + day.getDate() + "x" + n, title: "Item " + n, at: Qt.formatDateTime(day, "yyyy-MM-dd") + "T08:" + (n + 10) })
+            rm.loadText(JSON.stringify(items))
+            cal.selectDate(stage.tomorrow) }, wait: 200, check: () => {
+            const list = stage.find(cal, "reminderList")
+            list.contentY = list.originY + 100
+            rm.setDone(cal.dayItems[0].reminder.id, true)
+            const kept = Math.round(list.contentY - list.originY)
+            cal.selectDate(stage.after)
+            stage.check("a change keeps the place in a day's list; another day starts at the top", cal.dayItems.length === 12 && kept === 100 && Math.round(list.contentY - list.originY) === 0,
+                cal.dayItems.length + " " + kept + " " + (list.contentY - list.originY)) } }
+    ]
+
+    function find(item, name) {
+        if (!item) return null
+        if (item.objectName === name) return item
+        const kids = item.children || []
+        for (let i = 0; i < kids.length; ++i) {
+            const hit = find(kids[i], name)
+            if (hit) return hit
+        }
+        return null
+    }
+
+    property int index: -1
+    property bool phaseCheck: false
+
+    Timer { id: pump; interval: 40; onTriggered: stage.advance() }
+
+    function advance() {
+        const step = steps[index]
+        if (!phaseCheck) {
+            try { if (step.run) step.run() } catch (e) { check(step.label, false, "run threw: " + e) }
+            if (step.check) { phaseCheck = true; pump.interval = step.wait || 40; pump.start(); return }
+        } else {
+            try { step.check() } catch (e) { check(step.label, false, "check threw: " + e) }
+            phaseCheck = false
+        }
+        next()
+    }
+
+    function next() {
+        index++
+        pump.interval = 40
+        if (index >= steps.length) { console.log("HARNESS_DONE"); finished(); return }
+        pump.start()
+    }
+
+    Component.onCompleted: Qt.callLater(next)
+}

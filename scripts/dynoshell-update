@@ -1,0 +1,687 @@
+#!/usr/bin/env python3
+"""DynoShell updater.
+
+  dynoshell-update                 check for an update and get it ready
+  dynoshell-update --status        what is installed, what is ready, what went wrong
+  dynoshell-update --apply         install the update that is ready, then restart the shell
+  dynoshell-update --rollback [N]  go back to an earlier version (1 = the one before)
+
+Options: --channel stable|main  --json  --auto (the daily check: skips on a metered
+connection or when checked in the last day)  --restart now|login  --no-restart
+
+How it stays safe:
+  * It only talks to github.com/falaaaaaaafel/dynoshell over HTTPS.
+  * Stable releases must come with an archive whose SHA-256 matches the published
+    one; the main branch is fetched with git and must move forward only (a
+    rewritten history is refused).
+  * The full self-test of the new version must pass before anything is installed,
+    and your settings are backed up first.
+  * Nothing is installed without you: a check only downloads and tests.
+  * After a restart the shell must report that it started fine within 30 seconds;
+    otherwise the previous version comes back by itself, with one notice saying why.
+  * Its own copy of the source lives in ~/.local/share/dynoshell; your own clone
+    is never touched.
+"""
+from __future__ import annotations
+
+import argparse
+import concurrent.futures
+import datetime as _dt
+import fcntl
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+import traceback
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+REPO = "falaaaaaaafel/dynoshell"
+GIT_URL = f"https://github.com/{REPO}.git"
+RELEASES_URL = f"https://api.github.com/repos/{REPO}/releases?per_page=20"
+DOWNLOAD_HOSTS = {"github.com", "api.github.com", "objects.githubusercontent.com",
+                  "release-assets.githubusercontent.com", "codeload.github.com"}
+DAY = 24 * 60 * 60
+START_GRACE = 30          # seconds the shell has to report "started fine"
+KILL_GRACE = 5            # seconds the old shell has to go away
+KEEP_VERSIONS = 3         # "Go back" offers this many earlier versions
+SELF_TEST_TIMEOUT = 600
+
+HOME = Path.home()
+CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config")
+DATA = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share") / "dynoshell"
+STATE = Path(os.environ.get("XDG_STATE_HOME") or HOME / ".local/state") / "dynoshell"
+TARGET = CONFIG / "quickshell" / "dynoshell"
+SETTINGS = CONFIG / "dynoshell"
+UPDATE = STATE / "update"
+BACKUPS = STATE / "backups"
+SOURCE = DATA / "source.git"
+STAGED = DATA / "staged"
+
+# Tests point the updater at a local repository and release list. Never set
+# these yourself: they turn the GitHub-only rule off.
+TEST = os.environ.get("DYNOSHELL_UPDATE_TEST") == "1"
+if TEST:
+    GIT_URL = os.environ.get("DYNOSHELL_UPDATE_TEST_REMOTE", GIT_URL)
+    RELEASES_URL = os.environ.get("DYNOSHELL_UPDATE_TEST_RELEASES", RELEASES_URL)
+    START_GRACE = int(os.environ.get("DYNOSHELL_UPDATE_TEST_GRACE", START_GRACE))
+
+
+class UpdateError(Exception):
+    """A problem to show the user in plain words."""
+
+
+class Busy(UpdateError):
+    """Another updater works: not a problem to remember, its state is being written by that one."""
+
+
+# ---------------------------------------------------------------------------
+# Small helpers
+# ---------------------------------------------------------------------------
+
+def now() -> float:
+    return time.time()
+
+
+def stamp() -> str:
+    return _dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+
+
+def read_json(path: Path, default):
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return default
+
+
+def write_json(path: Path, value) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(value, indent=1, sort_keys=True))
+    tmp.replace(path)
+
+
+def run(cmd: list[str], cwd: Path | None = None, timeout: int = 300, env=None) -> subprocess.CompletedProcess:
+    return subprocess.run(cmd, cwd=cwd, timeout=timeout, env=env, capture_output=True, text=True)
+
+
+def git(*args: str, timeout: int = 300) -> str:
+    proc = run(["git", "-C", str(SOURCE), *args], timeout=timeout,
+               env=dict(os.environ, GIT_TERMINAL_PROMPT="0", LC_ALL="C"))
+    if proc.returncode != 0:
+        raise UpdateError(f"git {args[0]} failed: {(proc.stderr or proc.stdout).strip()[:300]}")
+    return proc.stdout.strip()
+
+
+def version_key(text: str):
+    """1.2.10 sorts after 1.2.9; a pre-release (1.2.0-beta.1) before its release."""
+    m = re.match(r"^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?", text.strip())
+    if not m:
+        return None
+    pre = m.group(4)
+    parts = []
+    for piece in (pre.split(".") if pre else []):
+        parts.append((0, int(piece), "") if piece.isdigit() else (1, 0, piece))
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3)), 0 if pre else 1, tuple(parts))
+
+
+def installed() -> dict:
+    def text(name: str) -> str:
+        try:
+            return (TARGET / name).read_text().strip()
+        except OSError:
+            return ""
+    commit = text("BUILD")
+    return {"version": text("VERSION") or "unknown",
+            "commit": commit if re.fullmatch(r"[0-9a-f]{40}", commit) else ""}
+
+
+def state() -> dict:
+    return read_json(UPDATE / "state.json", {})
+
+
+def save_state(**changes) -> dict:
+    value = state()
+    value.update(changes)
+    write_json(UPDATE / "state.json", value)
+    return value
+
+
+class Lock:
+    """One updater at a time."""
+
+    def __enter__(self):
+        UPDATE.mkdir(parents=True, exist_ok=True)
+        self.handle = open(UPDATE / "lock", "w")
+        try:
+            fcntl.flock(self.handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise Busy("Another update is running; try again in a moment.")
+        return self
+
+    def __exit__(self, *exc):
+        fcntl.flock(self.handle, fcntl.LOCK_UN)
+        self.handle.close()
+
+
+# ---------------------------------------------------------------------------
+# Network
+# ---------------------------------------------------------------------------
+
+def metered() -> bool:
+    """NetworkManager's own answer: yes or guessed yes (a phone hotspot)."""
+    if not shutil.which("busctl"):
+        return False
+    proc = run(["busctl", "--system", "get-property", "org.freedesktop.NetworkManager",
+                "/org/freedesktop/NetworkManager", "org.freedesktop.NetworkManager", "Metered"], timeout=10)
+    m = re.match(r"u (\d+)", proc.stdout.strip())
+    return bool(m) and int(m.group(1)) in (1, 3)
+
+
+def check_url(url: str) -> None:
+    if TEST and url.startswith("file://"):
+        return
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme != "https" or parsed.hostname not in DOWNLOAD_HOSTS:
+        raise UpdateError(f"Refused a download from {parsed.hostname or url}: only GitHub over HTTPS is trusted.")
+
+
+class _Redirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        check_url(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def fetch(url: str, limit: int = 64 * 1024 * 1024) -> bytes:
+    check_url(url)
+    opener = urllib.request.build_opener(_Redirects)
+    request = urllib.request.Request(url, headers={"User-Agent": "dynoshell-update",
+                                                   "Accept": "application/vnd.github+json"})
+    try:
+        with opener.open(request, timeout=60) as response:
+            data = response.read(limit + 1)
+    except OSError as error:
+        raise UpdateError(f"Could not reach GitHub ({getattr(error, 'reason', error)}). Check your connection.")
+    if len(data) > limit:
+        raise UpdateError("The download is larger than expected; refused.")
+    return data
+
+
+# ---------------------------------------------------------------------------
+# Finding an update
+# ---------------------------------------------------------------------------
+
+def find_stable(current: dict) -> dict | None:
+    releases = json.loads(fetch(RELEASES_URL).decode())
+    best = None
+    for release in releases:
+        if release.get("draft"):
+            continue
+        key = version_key(release.get("tag_name", ""))
+        if key is None:
+            continue
+        if best is None or key > best[0]:
+            best = (key, release)
+    if best is None:
+        return None
+    key, release = best
+    have = version_key(current["version"])
+    if have is not None and key <= have:
+        return None
+    version = release["tag_name"].lstrip("v")
+    assets = {a.get("name"): a.get("browser_download_url", "") for a in release.get("assets", [])}
+    archive = f"dynoshell-{version}.tar.xz"
+    return {"channel": "stable", "version": version, "commit": "",
+            "notes": (release.get("body") or "").strip()[:4000],
+            "date": release.get("published_at", ""),
+            "archive": assets.get(archive, ""), "checksum": assets.get(archive + ".sha256", ""),
+            "archiveName": archive}
+
+
+def ensure_source() -> None:
+    if not (SOURCE / "HEAD").exists():
+        SOURCE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = Path(tempfile.mkdtemp(prefix="source-", dir=SOURCE.parent))
+        proc = run(["git", "clone", "--bare", "--filter=blob:none", "--no-tags", GIT_URL, str(tmp)],
+                   timeout=600, env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
+        if proc.returncode != 0:
+            shutil.rmtree(tmp, ignore_errors=True)
+            raise UpdateError(f"Could not download the source: {proc.stderr.strip()[:300]}")
+        tmp.rename(SOURCE)
+    if git("remote", "get-url", "origin") != GIT_URL:
+        raise UpdateError(f"The private source copy in {SOURCE} points somewhere else; refused.")
+
+
+def find_main(current: dict) -> dict | None:
+    if not shutil.which("git"):
+        raise UpdateError("Following the main branch needs git; install git or use stable releases.")
+    ensure_source()
+    git("fetch", "--prune", "origin", "+refs/heads/main:refs/remotes/origin/main", timeout=600)
+    head = git("rev-parse", "refs/remotes/origin/main")
+    trusted = state().get("trustedMain", "")
+    if trusted and trusted != head:
+        if run(["git", "-C", str(SOURCE), "merge-base", "--is-ancestor", trusted, head]).returncode != 0:
+            raise UpdateError("The main branch history was rewritten since the last check; "
+                              "refused (only updates that move forward are installed).")
+    save_state(trustedMain=head)
+    if head == current["commit"]:
+        return None
+    version = git("show", f"{head}:VERSION").strip() or "unknown"
+    notes = ""
+    if current["commit"] and run(["git", "-C", str(SOURCE), "merge-base", "--is-ancestor",
+                                  current["commit"], head]).returncode == 0:
+        notes = git("log", "--no-merges", "--format=- %s", "-n", "40", f"{current['commit']}..{head}")
+    elif current["commit"]:
+        raise UpdateError("The installed version is not part of the main branch; "
+                          "install from your own clone, or switch to stable releases.")
+    else:
+        notes = git("log", "--no-merges", "--format=- %s", "-n", "15", head)
+    return {"channel": "main", "version": version, "commit": head, "notes": notes,
+            "date": git("show", "-s", "--format=%cI", head)}
+
+
+# ---------------------------------------------------------------------------
+# Getting it ready: download, verify, unpack, self-test
+# ---------------------------------------------------------------------------
+
+def safe_extract(archive: Path, into: Path) -> Path:
+    with tarfile.open(archive) as tar:
+        for member in tar.getmembers():
+            name = Path(member.name)
+            if name.is_absolute() or ".." in name.parts or not (member.isfile() or member.isdir()):
+                raise UpdateError(f"The archive holds an unsafe entry ({member.name}); refused.")
+        tar.extractall(into)
+    tops = [p for p in into.iterdir() if p.is_dir()]
+    if len(tops) != 1 or not (tops[0] / "shell.qml").is_file():
+        raise UpdateError("The archive is not a DynoShell release; refused.")
+    return tops[0]
+
+
+def prepare_stable(update: dict, work: Path) -> Path:
+    if not update["archive"] or not update["checksum"]:
+        raise UpdateError(f"Release {update['version']} has no checked archive yet "
+                          "(the archive and its SHA-256 file); it will be offered once it has.")
+    data = fetch(update["archive"])
+    published = fetch(update["checksum"], limit=4096).decode(errors="replace").split()
+    if not published or not re.fullmatch(r"[0-9a-f]{64}", published[0]) or \
+            (len(published) > 1 and published[1].lstrip("*") != update["archiveName"]):
+        raise UpdateError("The published SHA-256 file is not readable; refused.")
+    actual = hashlib.sha256(data).hexdigest()
+    if actual != published[0]:
+        raise UpdateError("The download does not match its published SHA-256; refused. Nothing was changed.")
+    archive = work / update["archiveName"]
+    archive.write_bytes(data)
+    tree = safe_extract(archive, work / "tree")
+    if (tree / "VERSION").read_text().strip() != update["version"]:
+        raise UpdateError("The archive's version does not match the release; refused.")
+    return tree
+
+
+def prepare_main(update: dict, work: Path) -> Path:
+    tree = work / "tree"
+    tree.mkdir()
+    proc = subprocess.run(["git", "-C", str(SOURCE), "archive", "--format=tar", update["commit"]],
+                          capture_output=True, timeout=600)
+    if proc.returncode != 0:
+        raise UpdateError(f"Could not unpack the source: {proc.stderr.decode(errors='replace').strip()[:300]}")
+    (work / "source.tar").write_bytes(proc.stdout)
+    with tarfile.open(work / "source.tar") as tar:
+        for member in tar.getmembers():
+            name = Path(member.name)
+            if name.is_absolute() or ".." in name.parts:
+                raise UpdateError("The source holds an unsafe path; refused.")
+        tar.extractall(tree)
+    return tree
+
+
+def self_test(tree: Path) -> str:
+    """The checks that run without a desktop: the static validation and, when
+    Node.js is installed, every unit test. Returns a short summary."""
+    if not shutil.which("python3"):
+        raise UpdateError("The self-test needs python3.")
+    checks = [["python3", "-I", "scripts/validate-static.py"]]
+    if shutil.which("node"):
+        checks += [["node", str(p.relative_to(tree))] for p in sorted((tree / "tests/unit").glob("*.test.cjs"))]
+    deadline = now() + SELF_TEST_TIMEOUT
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(4, (os.cpu_count() or 2) - 1))) as pool:
+        results = pool.map(lambda cmd: run(cmd, cwd=tree, timeout=max(10, int(deadline - now()))), checks)
+        try:
+            for cmd, proc in zip(checks, results):
+                if proc.returncode != 0:
+                    lines = [l for l in (proc.stdout + proc.stderr).splitlines() if l.strip()]
+                    raise UpdateError(f"The new version failed its self-test ({' '.join(cmd[-1:])}): "
+                                      f"{lines[-1][:200] if lines else 'no output'}. Nothing was installed.")
+        except subprocess.TimeoutExpired:
+            raise UpdateError("The self-test took too long; nothing was installed.")
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
+    return f"{len(checks)} checks passed" + ("" if shutil.which("node") else " (unit tests skipped: Node.js not installed)")
+
+
+def prepare(update: dict) -> None:
+    DATA.mkdir(parents=True, exist_ok=True)
+    work = Path(tempfile.mkdtemp(prefix="prepare-", dir=DATA))
+    try:
+        tree = prepare_stable(update, work) if update["channel"] == "stable" else prepare_main(update, work)
+        summary = self_test(tree)
+        if STAGED.exists():
+            shutil.rmtree(STAGED)
+        tree.rename(STAGED)
+        save_state(prepared={"version": update["version"], "commit": update["commit"],
+                             "channel": update["channel"], "selfTest": summary})
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def check(channel: str, auto: bool) -> dict:
+    current = installed()
+    old = state()
+    if auto and now() - float(old.get("checkedAt", 0)) < DAY:
+        return save_state(result="not-due")
+    if auto and metered():
+        return save_state(result="skipped-metered")
+    if (old.get("prepared") or old.get("available") or {}).get("channel", channel) != channel:
+        # Another channel was chosen: what the last one had ready is not to be installed any more,
+        # also when this check finds no network.
+        shutil.rmtree(STAGED, ignore_errors=True)
+        old = save_state(available=None, prepared=None, installAtLogin=False)
+    save_state(channel=channel, problem="", result="checking")
+    update = find_stable(current) if channel == "stable" else find_main(current)
+    if update is None:
+        if STAGED.exists():
+            shutil.rmtree(STAGED)
+        return save_state(checkedAt=now(), available=None, prepared=None, installAtLogin=False, result="up-to-date",
+                          current=current)
+    failed = old.get("failed") or {}
+    if failed.get("version") == update["version"] and failed.get("commit") == update["commit"]:
+        return save_state(checkedAt=now(), available=None, prepared=None, installAtLogin=False, current=current,
+                          result="skipped-failed",
+                          problem=f"Version {update['version']} did not start last time, so it is not offered again. "
+                                  "A newer one will be.")
+    save_state(checkedAt=now(), available=update, current=current, result="preparing")
+    ready = old.get("prepared") or {}
+    if not (STAGED.exists() and ready.get("version") == update["version"]
+            and ready.get("commit") == update["commit"] and ready.get("channel") == channel):
+        # "At next login" stays for a newer update from the same place, once that one is ready.
+        at_login = bool(old.get("installAtLogin")) and ready.get("channel") == channel
+        save_state(prepared=None, installAtLogin=False)
+        prepare(update)
+        save_state(installAtLogin=at_login)
+    return save_state(result="ready")
+
+
+# ---------------------------------------------------------------------------
+# Installing, restarting, going back
+# ---------------------------------------------------------------------------
+
+def shell_running() -> bool:
+    # `qs list` also answers, with success, when nothing runs ("No running instances for ...").
+    return shutil.which("qs") is not None and \
+        re.search(r"^\s*Process ID:\s*\d+", run(["qs", "list", "-c", "dynoshell"], timeout=10).stdout, re.M) is not None
+
+
+def restart_shell() -> None:
+    if shutil.which("qs"):
+        run(["qs", "kill", "-c", "dynoshell"], timeout=20)
+        # --no-duplicate gives up while the old one is still on its way out.
+        deadline = now() + KILL_GRACE
+        while shell_running() and now() < deadline:
+            time.sleep(0.2)
+    start = "qs -c dynoshell --no-duplicate"
+    if shutil.which("hyprctl"):
+        proc = run(["hyprctl", "eval", f'hl.exec_cmd("{start}")'], timeout=20)
+        # hyprctl exits with 0 even when Hyprland refuses (a config from before 0.55, for one): only "ok" is a yes.
+        if proc.returncode == 0 and proc.stdout.strip() == "ok":
+            return
+    subprocess.Popen(start.split(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def notify(text: str) -> None:
+    if shutil.which("notify-send"):
+        run(["notify-send", "-a", "DynoShell", "DynoShell update", text], timeout=10)
+
+
+def backup_settings() -> str:
+    if not SETTINGS.exists():
+        return ""
+    dest = BACKUPS / f"settings-{stamp()}-{os.getpid()}"
+    BACKUPS.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(SETTINGS, dest, symlinks=True)
+    return str(dest)
+
+
+def remember(previous: dict, backup: str, reason: str) -> None:
+    history = [h for h in read_json(UPDATE / "history.json", []) if Path(h.get("backup", "")).is_dir()]
+    history.insert(0, {"version": previous["version"], "commit": previous["commit"],
+                       "backup": backup, "leftAt": now(), "reason": reason})
+    write_json(UPDATE / "history.json", history[:KEEP_VERSIONS])
+
+
+def install_tree(tree: Path, commit: str) -> str:
+    """Runs the new version's own installer (files only). Returns where the
+    previous install was moved."""
+    report = UPDATE / "backup-path"
+    report.unlink(missing_ok=True)
+    env = dict(os.environ, DYNOSHELL_BUILD_COMMIT=commit, DYNOSHELL_BACKUP_REPORT=str(report))
+    proc = run(["bash", str(tree / "scripts/install.sh"), "--yes", "--no-autostart", "--no-mako",
+                "--no-hyprland", "--no-color", "--ascii"], cwd=tree, timeout=600, env=env)
+    if proc.returncode != 0:
+        lines = [l for l in (proc.stdout + proc.stderr).splitlines() if l.strip()]
+        raise UpdateError(f"The installer failed: {lines[-1][:200] if lines else 'no output'}")
+    try:
+        return report.read_text().strip()
+    except OSError:
+        return ""
+
+
+def apply(restart: str) -> dict:
+    ready = state().get("prepared") or {}
+    if not ready or not STAGED.is_dir():
+        raise UpdateError("No update is ready. Check for updates first.")
+    if restart == "login":
+        return save_state(installAtLogin=True, result="waiting-for-login")
+    if restart == "never":
+        return save_state(installAtLogin=False, result="ready")
+    previous = installed()
+    settings_backup = backup_settings()
+    backup = install_tree(STAGED, ready.get("commit", ""))
+    if backup:
+        remember(previous, backup, "updated")
+    write_json(UPDATE / "pending.json", {"version": ready["version"], "commit": ready.get("commit", ""),
+                                         "backup": backup,
+                                         "previous": previous, "since": now()})
+    shutil.rmtree(STAGED, ignore_errors=True)
+    result = save_state(available=None, prepared=None, installAtLogin=False, current=installed(),
+                        settingsBackup=settings_backup, result="installed", problem="",
+                        installedAt=now())
+    if restart == "now" and not shell_running() and not os.environ.get("WAYLAND_DISPLAY"):
+        # Updated from a text console: there is no session it could start in, so that proves nothing.
+        print("DynoShell is not running; the new version starts with your next login.", file=sys.stderr)
+    elif restart == "now":
+        print("Restarting DynoShell; waiting for it to start...", file=sys.stderr)
+        restart_and_watch()
+    return result
+
+
+def restore(backup: str, reason: str) -> dict:
+    source = Path(backup)
+    if not source.is_dir() or not (source / "shell.qml").is_file():
+        raise UpdateError(f"The earlier version in {backup} is missing; cannot go back.")
+    leaving = installed()
+    BACKUPS.mkdir(parents=True, exist_ok=True)
+    # Copy first, then swap: a copy that fails (a full disk, a file that cannot be read) leaves the
+    # installed version where it is (R67: it had already been moved away, leaving no shell).
+    tmp = TARGET.with_name(".dynoshell-restore")
+    if tmp.exists():
+        shutil.rmtree(tmp)
+    try:
+        shutil.copytree(source, tmp, symlinks=True)
+    except (OSError, shutil.Error) as error:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise UpdateError(f"Could not copy the earlier version ({str(error)[:160]}); nothing was changed.")
+    moved = ""
+    if TARGET.exists():
+        moved = str(BACKUPS / f"dynoshell-{stamp()}-{os.getpid()}-left")
+        try:
+            shutil.move(TARGET, moved)      # the two folders may be on different disks
+        except (OSError, shutil.Error) as error:
+            shutil.rmtree(tmp, ignore_errors=True)
+            if (TARGET / "shell.qml").is_file():
+                shutil.rmtree(moved, ignore_errors=True)
+            raise UpdateError(f"Could not move the installed version away ({str(error)[:160]}); nothing was changed.")
+    tmp.rename(TARGET)
+    history = [h for h in read_json(UPDATE / "history.json", []) if h.get("backup") != backup]
+    write_json(UPDATE / "history.json", history)
+    if moved:
+        remember(leaving, moved, reason)
+    (UPDATE / "pending.json").unlink(missing_ok=True)
+    return save_state(current=installed(), result="rolled-back", problem="", available=None, prepared=None,
+                      installAtLogin=False)
+
+
+def rollback(index: int, do_restart: bool) -> dict:
+    history = read_json(UPDATE / "history.json", [])
+    if not 1 <= index <= len(history):
+        raise UpdateError("There is no earlier version to go back to." if not history
+                          else f"Pick a version from 1 to {len(history)}.")
+    result = restore(history[index - 1]["backup"], "went back")
+    if do_restart:
+        restart_shell()
+    return result
+
+
+def restart_and_watch() -> None:
+    """Restarts the shell and waits for it to say it started fine."""
+    try:
+        os.setsid()   # keep running when the old shell goes away
+    except OSError:
+        pass
+    pending = UPDATE / "pending.json"
+    info = read_json(pending, {})
+    if info:
+        info["since"] = now()
+        write_json(pending, info)
+    restart_shell()
+    deadline = now() + START_GRACE
+    while now() < deadline:
+        if not pending.exists():
+            return
+        time.sleep(0.5)
+    info = read_json(pending, {})
+    if not info or not info.get("backup"):
+        return
+    restore(info["backup"], "did not start")
+    save_state(failed={"version": info.get("version", ""), "commit": info.get("commit", "")},
+               problem=f"DynoShell {info.get('version', '')} did not start within {START_GRACE} seconds, "
+                       "so the previous version was put back.")
+    notify(f"Version {info.get('version', '')} did not start within {START_GRACE} seconds, "
+           "so the previous version is back. Your settings are untouched.")
+    restart_shell()
+
+
+def confirm() -> dict:
+    """Called by the shell a few seconds after it started fine."""
+    pending = UPDATE / "pending.json"
+    info = read_json(pending, {})
+    pending.unlink(missing_ok=True)
+    if info:
+        return save_state(result="started-fine", current=installed())
+    return state()
+
+
+# ---------------------------------------------------------------------------
+# Output
+# ---------------------------------------------------------------------------
+
+def report(value: dict, as_json: bool) -> None:
+    value = dict(value)
+    value["current"] = installed()
+    value["history"] = [{k: h.get(k, "") for k in ("version", "commit", "leftAt", "reason")}
+                        for h in read_json(UPDATE / "history.json", [])]
+    value["pending"] = (UPDATE / "pending.json").exists()
+    if as_json:
+        print(json.dumps(value, sort_keys=True))
+        return
+    print(f"Installed:  DynoShell {value['current']['version']}"
+          + (f" ({value['current']['commit'][:7]})" if value["current"]["commit"] else ""))
+    print(f"Channel:    {value.get('channel', 'stable')}")
+    checked = value.get("checkedAt")
+    print("Checked:    " + (_dt.datetime.fromtimestamp(float(checked)).strftime("%Y-%m-%d %H:%M") if checked else "never"))
+    available = value.get("available") or {}
+    ready = value.get("prepared") or {}
+    if available:
+        print(f"Available:  {available.get('version')}" + (" (downloaded and tested, ready)" if ready else ""))
+    else:
+        print("Available:  nothing new")
+    if value.get("installAtLogin"):
+        print("Waiting:    installs at your next login")
+    if value.get("problem"):
+        print(f"Problem:    {value['problem']}")
+    for i, h in enumerate(value["history"], 1):
+        print(f"Go back {i}:  {h['version']}" + (f" ({h['commit'][:7]})" if h["commit"] else ""))
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="dynoshell-update", description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--status", action="store_true")
+    action.add_argument("--apply", action="store_true")
+    action.add_argument("--rollback", nargs="?", const=1, type=int, metavar="N")
+    action.add_argument("--confirm", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--channel", choices=["stable", "main"])
+    parser.add_argument("--auto", action="store_true")
+    parser.add_argument("--json", action="store_true")
+    parser.add_argument("--restart", choices=["now", "login", "never"], default="now")
+    parser.add_argument("--no-restart", action="store_true")
+    args = parser.parse_args(argv)
+
+    if TEST:
+        print("note: test mode, the GitHub-only rule is off", file=sys.stderr)
+    try:
+        if args.status:
+            result = state()
+        elif args.confirm:
+            result = confirm()
+        else:
+            with Lock():
+                if args.apply:
+                    result = apply("none" if args.no_restart else args.restart)
+                elif args.rollback is not None:
+                    result = rollback(args.rollback, not args.no_restart and shell_running())
+                else:
+                    channel = args.channel or state().get("channel") or "stable"
+                    result = check(channel, args.auto)
+    except Busy as error:
+        result = dict(state(), problem=str(error), result="problem")
+        report(result, args.json)
+        print(f"\n{error}", file=sys.stderr)
+        return 1
+    except Exception as error:      # noqa: BLE001 - whatever stops the updater is shown on the Updates page, not lost
+        if isinstance(error, UpdateError):
+            problem = str(error)
+        else:
+            traceback.print_exc()
+            problem = f"The updater stopped: {str(error)[:300] or type(error).__name__}"
+        try:
+            result = save_state(problem=problem, result="problem")
+        except OSError:             # a full disk: say it at least this once
+            result = dict(state(), problem=problem, result="problem")
+        report(result, args.json)
+        if not args.json:
+            print(f"\n{problem}", file=sys.stderr)
+        return 1
+    report(result, args.json)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

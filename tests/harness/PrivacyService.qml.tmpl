@@ -1,0 +1,123 @@
+import QtQuick
+import Quickshell.Io
+import "project/components/services"
+
+// Drives the REAL PrivacyManager (microphone-in-use dot) against the fake
+// system in stubs/Quickshell/Io: `pactl subscribe` events and the answers of
+// `pactl list short sources` / `source-outputs`.
+Item {
+    id: stage
+    signal finished()
+
+    Component { id: managerComponent; PrivacyManager { backoffScale: 0.01 } }
+
+    property var mgr: null
+
+    readonly property string sources: "52\talsa_output.analog-stereo.monitor\tPipeWire\ts32le 2ch 48000Hz\tIDLE\n53\talsa_input.analog-stereo\tPipeWire\ts32le 2ch 48000Hz\tRUNNING\n"
+
+    function count(prefix) { return FakeSystem.log.filter(l => l.indexOf(prefix) === 0).length }
+
+    function check(label, ok, detail) {
+        console.log("RESULT " + JSON.stringify({ label: label, ok: !!ok, detail: detail === undefined ? "" : String(detail) }))
+    }
+
+    readonly property var steps: [
+        { label: "an app already recording at start shows the dot", run: () => {
+            FakeSystem.reset()
+            FakeSystem.pactlSources = stage.sources
+            FakeSystem.pactlRecorders = "91\t53\t72\tPipeWire\tfloat32le 1ch 48000Hz\n"
+            stage.mgr = managerComponent.createObject(stage, {})
+        }, wait: 200, check: () => {
+            stage.check("an app already recording at start shows the dot",
+                mgr.microphoneInUse === true && FakeSystem.pactlProcs().length === 1 && count("pactl list short source-outputs") === 1,
+                mgr.microphoneInUse + "/" + FakeSystem.log.join(",")) } },
+        { label: "the recording stops: an event hides the dot", run: () => {
+            FakeSystem.pactlRecorders = ""
+            FakeSystem.emitPactl("Event 'remove' on source-output #91")
+        }, wait: 400, check: () => {
+            stage.check("the recording stops: an event hides the dot", mgr.microphoneInUse === false, mgr.microphoneInUse) } },
+        { label: "a visualiser on the speakers' monitor is not a microphone", run: () => {
+            FakeSystem.pactlRecorders = "92\t52\t73\tPipeWire\tfloat32le 2ch 48000Hz\n"
+            FakeSystem.emitPactl("Event 'new' on source-output #92")
+        }, wait: 400, check: () => {
+            stage.check("a visualiser on the speakers' monitor is not a microphone", mgr.microphoneInUse === false, mgr.microphoneInUse) } },
+        { label: "a burst of events is read once; playback events are ignored", run: () => {
+            FakeSystem.log = []
+            FakeSystem.pactlRecorders = "93\t53\t74\tPipeWire\tf\n"
+            ;["new", "change", "change", "change"].forEach(k => FakeSystem.emitPactl("Event '" + k + "' on source-output #93"))
+            FakeSystem.emitPactl("Event 'change' on sink #10")
+            FakeSystem.emitPactl("Event 'new' on sink-input #11")
+        }, wait: 400, check: () => {
+            stage.check("a burst of events is read once; playback events are ignored",
+                mgr.microphoneInUse === true && count("pactl list short source-outputs") === 1, count("pactl list short source-outputs")) } },
+        { label: "turning the watch off hides the dot and stops pactl", run: () => {
+            mgr.watching = false
+        }, wait: 200, check: () => {
+            stage.check("turning the watch off hides the dot and stops pactl",
+                mgr.microphoneInUse === false && FakeSystem.pactlProcs().length === 0, FakeSystem.pactlProcs().length) } },
+        { label: "turning it on again reads the state at once", run: () => {
+            mgr.watching = true
+        }, wait: 300, check: () => {
+            stage.check("turning it on again reads the state at once",
+                mgr.microphoneInUse === true && FakeSystem.pactlProcs().length === 1, mgr.microphoneInUse) } },
+        { label: "pactl that dies is restarted", run: () => {
+            FakeSystem.log = []
+            FakeSystem.killPactl()
+        }, wait: 300, check: () => {
+            stage.check("pactl that dies is restarted",
+                count("pactl subscribe") === 1 && FakeSystem.pactlProcs().length === 1 && !mgr.events.abandoned, FakeSystem.log.join(",")) } },
+        { label: "a missing pactl is given up after a few tries, dot hidden", run: () => {
+            FakeSystem.pactlBroken = true
+            FakeSystem.killPactl()
+        }, wait: 1500, check: () => {
+            stage.check("a missing pactl is given up after a few tries, dot hidden",
+                mgr.events.abandoned && mgr.microphoneInUse === false && count("pactl subscribe") <= mgr.events.maxFailures + 1,
+                mgr.events.failures + "/" + count("pactl subscribe")) } },
+        { label: "a sound server that comes back turns the dot on again", run: () => {
+            FakeSystem.pactlBroken = false
+            FakeSystem.pactlRecorders = "91\t53\t72\tPipeWire\tf\n"
+            stage.mgr.soundServerUp = false
+            stage.mgr.soundServerUp = true
+        }, wait: 300, check: () => {
+            stage.check("a sound server that comes back turns the dot on again",
+                !mgr.events.abandoned && mgr.microphoneInUse === true && FakeSystem.pactlProcs().length === 1, mgr.events.failures) } },
+        { label: "no sources listed: an unknown source counts as a microphone", run: () => {
+            FakeSystem.pactlBroken = false
+            stage.mgr.destroy()
+            FakeSystem.reset()
+            FakeSystem.pactlRecorders = "91\t53\t72\tPipeWire\tf\n"
+            stage.mgr = managerComponent.createObject(stage, {})
+        }, wait: 200, check: () => {
+            stage.check("no sources listed: an unknown source counts as a microphone", mgr.microphoneInUse === true, mgr.microphoneInUse) } },
+    ]
+
+    property int index: -1
+    property bool phaseCheck: false
+
+    Timer {
+        id: pump
+        interval: 40
+        onTriggered: stage.advance()
+    }
+
+    function advance() {
+        const step = steps[index]
+        if (!phaseCheck) {
+            try { if (step.run) step.run() } catch (e) { check(step.label, false, "run threw: " + e) }
+            if (step.check) { phaseCheck = true; pump.interval = step.wait || 40; pump.start(); return }
+        } else {
+            try { step.check() } catch (e) { check(step.label, false, "check threw: " + e) }
+            phaseCheck = false
+        }
+        next()
+    }
+
+    function next() {
+        index++
+        pump.interval = 40
+        if (index >= steps.length) { console.log("HARNESS_DONE"); finished(); return }
+        pump.start()
+    }
+
+    Component.onCompleted: Qt.callLater(next)
+}

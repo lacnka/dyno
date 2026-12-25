@@ -1,0 +1,119 @@
+import QtQuick
+import "project"
+import "project/components"
+import "project/components/theme"
+import "project/components/popup"
+
+// Drives the REAL NotificationsPopup (the island notification centre) with a stand-in manager and reads back
+// how the list is sized and where its edge mask is.
+Item {
+    id: stage
+    width: 700
+    height: 900
+    signal finished()
+
+    QtObject {
+        id: prefs
+PREFS_PROPS
+    }
+
+    ColorManager {
+        id: palette
+        themeId: appSettings.accentThemeId
+        appearanceMode: appSettings.appearanceMode
+    }
+
+    IslandSettings {
+        id: appSettings
+        preferences: prefs
+        colorManager: palette
+    }
+
+    QtObject {
+        id: manager
+        property var notifications: []
+        readonly property int notificationCount: notifications.length
+        property bool hasNotifications: notifications.length > 0
+        property string lastError: ""
+        function isAppMuted(app) { return false }
+        function toggleMuteApp(app) {}
+        function invokeAction(id, key) {}
+        function dismissNotification(id) {}
+        function clearAll() {}
+    }
+
+    NotificationsPopup {
+        id: popup
+        settings: appSettings
+        manager: manager
+        active: true
+    }
+
+    // The palette gives hex strings; the typed property converts them.
+    property color expectedSurface: appSettings.popupColors.common.surface
+
+    function make(count, apps) {
+        const list = []
+        for (let i = 0; i < count; ++i) {
+            const app = apps[Math.min(apps.length - 1, Math.floor(i * apps.length / count))]
+            list.push({ id: count - i, app: app, app_name: app, app_icon: "", summary: "Message " + (i + 1),
+                        body: "Body", groupCount: 1,
+                        actions: i === 0 ? [{ key: "reply", label: "Reply" }, { key: "read", label: "Mark read" }] : [] })
+        }
+        return list
+    }
+
+    function snap(label) {
+        const list = popup.listView
+        const mask = popup.listEdgeMaskItem
+        console.log("RESULT " + JSON.stringify({
+            label: label,
+            count: manager.notificationCount,
+            viewport: list.height,
+            content: list.contentHeight,
+            panel: popup.implicitHeight,
+            empty: popup.empty,
+            firstActions: list.itemAtIndex(0) ? list.itemAtIndex(0).actions.length : -1,
+            clearAllVisible: popup.clearAllButton.visible,
+            contentY: list.contentY,
+            maskActive: mask.active,
+            topFade: mask.topFade,
+            bottomFade: mask.bottomFade,
+            fadeSize: mask.fadeSize,
+            layered: list.layer.enabled,
+            maskW: mask.maskItem ? mask.maskItem.width : -1,
+            panel_rgba: [popup.panelSurface.color.r, popup.panelSurface.color.g, popup.panelSurface.color.b, popup.panelSurface.color.a],
+            expected_rgb: [stage.expectedSurface.r, stage.expectedSurface.g, stage.expectedSurface.b]
+        }))
+    }
+
+    property var steps: [
+        { name: "none", run: () => { manager.notifications = [] } },
+        { name: "one", run: () => { manager.notifications = make(1, ["Mail"]) } },
+        { name: "three-in-two-apps", run: () => { manager.notifications = make(3, ["Slack", "Mail"]) } },
+        { name: "five-in-three-apps", run: () => { manager.notifications = make(5, ["A", "B", "C"]) } },
+        { name: "many-at-top", run: () => { manager.notifications = make(14, ["A", "B", "C", "D"]) } },
+        { name: "many-in-middle", run: () => { popup.listView.contentY = (popup.listView.contentHeight - popup.listView.height) / 2 } },
+        { name: "one-away-in-middle", run: () => { manager.notifications = manager.notifications.slice(0, 13) } },
+        { name: "many-at-end", run: () => { popup.listView.positionViewAtEnd() } },
+        { name: "back-to-few", run: () => { manager.notifications = make(2, ["A"]) } }
+    ]
+
+    property int index: -1
+
+    Timer {
+        id: pump
+        interval: 250
+        repeat: false
+        onTriggered: { stage.snap(stage.steps[stage.index].name); stage.next() }
+    }
+
+    function next() {
+        index++
+        if (index >= steps.length) { console.log("HARNESS_DONE"); finished(); return }
+        steps[index].run()
+        pump.start()
+    }
+
+    Component.onCompleted: Qt.callLater(next)
+}

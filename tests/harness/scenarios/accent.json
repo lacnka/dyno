@@ -1,0 +1,11 @@
+[
+  {"name": "theme", "actions": []},
+  {"name": "media-colour", "actions": ["accent:#e05030"]},
+  {"name": "other-track", "actions": ["accent:#30a0e0"]},
+  {"name": "media-stops", "actions": ["accent:none"]},
+  {"name": "switched-off", "actions": ["pref:mediaAccentEnabled=false", "accent:#e05030"]},
+  {"name": "switched-on-again", "actions": ["pref:mediaAccentEnabled=true"]},
+  {"name": "reduced-motion", "actions": ["pref:animationsEnabled=false", "accent:none"]},
+  {"name": "reduced-motion-media", "actions": ["accent:#40c080"]},
+  {"name": "reduced-motion-stops", "actions": ["accent:none"]}
+]

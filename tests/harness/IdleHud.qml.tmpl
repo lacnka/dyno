@@ -1,0 +1,110 @@
+import QtQuick
+import Quickshell.Io
+import "project/components/services"
+
+// Drives the REAL SystemLevelsManager and IdleTransientManager (the volume
+// and brightness HUD) against the fake system in stubs/Quickshell/Io (R57).
+Item {
+    id: stage
+    signal finished()
+
+    // Created after FakeSystem.reset(), so the first reads see the boot state.
+    Component { id: levelsComponent; SystemLevelsManager { monitoring: true; pollInterval: 40; backoffScale: 0.01 } }
+
+    Component {
+        id: sourceComponent
+        QtObject {
+            required property var levels
+            readonly property int volumeLevel: levels.volume
+            readonly property bool volumeMuted: levels.muted
+            readonly property bool volumeAvailable: levels.volumeAvailable
+            readonly property int volumeOutput: levels.volumeOutput
+            readonly property int brightnessLevel: levels.brightness
+            readonly property bool brightnessAvailable: levels.brightnessAvailable
+            readonly property string mediaTrackTitle: ""
+            readonly property string mediaTrackArtist: ""
+            readonly property url mediaTrackArtUrl: ""
+            readonly property bool mediaIsPlaying: false
+        }
+    }
+
+    // Each new HUD content is one appearance (a second change while the HUD
+    // is still up replaces its content).
+    Component {
+        id: hudComponent
+        IdleTransientManager {
+            settings: ({ idleHudEnabled: true, idleMediaMiniEnabled: true })
+            armDelay: 150
+            onHudChanged: if (hud.label !== "") stage.shows.push(hud.kind + ":" + hud.label)   // the initial value has no label
+        }
+    }
+
+    property var levels: null
+    property var hud: null
+
+    property var shows: []
+
+    function snap(label) {
+        console.log("RESULT " + JSON.stringify({
+            label: label,
+            shows: stage.shows.slice(),
+            volume: levels.volume,
+            available: levels.volumeAvailable,
+            output: levels.volumeOutput,
+            fromSwitch: levels.volumeFromSwitch,
+            armed: hud.armed
+        }))
+    }
+
+    function sinkChanged() { FakeSystem.emitPactl("Event 'change' on sink #5") }
+
+    // wait: how long after run() the step is recorded (ms).
+    property var steps: [
+        // Login: PipeWire is not up yet when the shell starts.
+        { name: "boot", wait: 400, run: () => {} },
+        // PipeWire answers after the shell armed: the first reading is no change.
+        { name: "pipewire-up", wait: 300, run: () => { FakeSystem.wpctlVolume = 0.67; FakeSystem.wpctlError = "" } },
+        // WirePlumber restores the saved volume a moment later.
+        { name: "wireplumber-restore", wait: 1700, run: () => { FakeSystem.wpctlVolume = 0.5; stage.sinkChanged() } },
+        // A volume key, once things settled: the HUD shows.
+        { name: "volume-key", wait: 300, run: () => { FakeSystem.wpctlVolume = 0.6; stage.sinkChanged() } },
+        { name: "volume-key-again", wait: 300, run: () => { FakeSystem.wpctlVolume = 0.65; stage.sinkChanged() } },
+        // Headphones connect: a new sink becomes the default with its own volume.
+        { name: "headphones", wait: 300, run: () => {
+            FakeSystem.wpctlVolume = 0.2
+            FakeSystem.emitPactl("Event 'new' on sink #61")
+            FakeSystem.emitPactl("Event 'change' on server #-1") } },
+        { name: "headphones-settle", wait: 1700, run: () => { FakeSystem.wpctlVolume = 0.22; stage.sinkChanged() } },
+        { name: "headphones-key", wait: 300, run: () => { FakeSystem.wpctlVolume = 0.3; stage.sinkChanged() } },
+        // The shell's own slider.
+        { name: "slider", wait: 400, run: () => levels.setVolume(40) },
+        // A brightness key.
+        { name: "brightness-key", wait: 300, run: () => {
+            FakeSystem.internalPercent = 70
+            FakeSystem.emitBacklight("KERNEL[100.5] change   /devices/x/intel_backlight (backlight)") } }
+    ]
+
+    property int index: -1
+
+    Timer {
+        id: pump
+        repeat: false
+        onTriggered: { stage.snap(stage.steps[stage.index].name); stage.next() }
+    }
+
+    function next() {
+        index++
+        if (index >= steps.length) { console.log("HARNESS_DONE"); finished(); return }
+        steps[index].run()
+        pump.interval = steps[index].wait
+        pump.restart()
+    }
+
+    Component.onCompleted: {
+        FakeSystem.reset()
+        FakeSystem.wpctlError = "PipeWire is not running"
+        levels = levelsComponent.createObject(stage)
+        hud = hudComponent.createObject(stage, { source: sourceComponent.createObject(stage, { levels: levels }) })
+        Qt.callLater(next)
+    }
+}

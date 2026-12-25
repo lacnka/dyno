@@ -1,0 +1,11 @@
+[
+  {"name": "default", "actions": []},
+  {"name": "dash-wide", "actions": ["pref:dashboardPopupWidth=700"]},
+  {"name": "dash-narrow", "actions": ["pref:dashboardPopupWidth=360"]},
+  {"name": "spot-wide", "actions": ["pref:spotlightPopupWidth=900"]},
+  {"name": "spot-tall", "actions": ["pref:spotlightPopupHeight=900"]},
+  {"name": "spot-match-off", "actions": ["pref:spotlightPopupMatchModuleWidth=false"]},
+  {"name": "dash-gap", "actions": ["pref:dashboardPopupGap=40"]},
+  {"name": "open-dash", "actions": ["req:dashboard"]},
+  {"name": "open-spot", "actions": ["req:spotlight"]}
+]

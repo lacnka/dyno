@@ -1,0 +1,128 @@
+import QtQuick
+import Quickshell.Io
+import "project/components/services"
+
+// Drives the REAL NotificationManager together with the REAL QuickToggleManager,
+// wired as in shell.qml (dndActive follows the Do Not Disturb toggle).
+Item {
+    id: stage
+    signal finished()
+
+    function hhmm(offsetMinutes) {
+        const d = new Date(Date.now() + offsetMinutes * 60000)
+        return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0")
+    }
+
+    QtObject {
+        id: fakeSettings
+        property bool dndScheduleEnabled: false
+        property string dndScheduleStart: "22:00"
+        property string dndScheduleEnd: "07:00"
+        property int caffeineAutoStopMinutes: 0
+    }
+
+    QuickToggleManager { id: toggles; settings: fakeSettings }
+
+    NotificationManager {
+        id: notifications
+        dndActive: toggles.dndEnabled
+        suppressDaemonBanners: false
+        // The ringtone service's cue (R63): every new, not muted notification.
+        onArrived: app => heard = heard.concat([app])
+    }
+    property var heard: []
+
+    property var inbox: []
+
+    function post(id, app, urgency) {
+        inbox = inbox.concat([{ id: id, app_name: app, summary: "s" + id, body: "", urgency: urgency, actions: {} }])
+        FakeSystem.notificationsJson = JSON.stringify(inbox)
+        notifications.refresh()
+    }
+
+    property int modesBefore: 0
+    property int started: 0
+    Connections { target: notifications; function onDaemonStarted() {
+        stage.started++
+        // Its answer changes the modes too: only once DynoShell's own is there.
+        stage.modeFirst = FakeSystem.makoModes.indexOf("dynoshell") >= 0
+    } }
+    property bool modeFirst: false
+    function adds() { return FakeSystem.log.filter(l => l.endsWith("makoctl mode -a dynoshell")).length }
+    // What dbus-monitor prints when the name changes hands.
+    function owner(from, to) {
+        if (to === "")
+            FakeSystem.notificationsJson = "[]"
+        for (const line of ["signal time=1.2 sender=org.freedesktop.DBus -> destination=(null destination) serial=3 path=/org/freedesktop/DBus; interface=org.freedesktop.DBus; member=NameOwnerChanged",
+                '   string "org.freedesktop.Notifications"', '   string "' + from + '"', '   string "' + to + '"'])
+            notifications.notificationMonitor.stdout.read(line)
+    }
+
+    function snap(label) {
+        console.log("RESULT " + JSON.stringify({
+            label: label, dnd: toggles.dndEnabled, banner: notifications.bannerVisible,
+            bannerId: notifications.bannerNotification ? notifications.bannerNotification.id : -1,
+            history: notifications.notifications.length,
+            arrived: heard.join(","), started: started, modeFirst: modeFirst, newAdds: adds() - modesBefore,
+            modeAdds: FakeSystem.log.filter(l => l === "exec:makoctl mode -a dynoshell").length,
+            modeRemoves: FakeSystem.log.filter(l => l === "exec:makoctl mode -r dynoshell").length
+        }))
+    }
+
+    property var steps: [
+        { name: "startup-snapshot-is-silent", run: () => {} },
+        { name: "normal-banner-without-dnd", run: () => post(1, "Mail", 1) },
+        { name: "muted-app-is-not-heard", run: () => { notifications.mutedAppsText = JSON.stringify(["Spam"]); post(2, "Spam", 1) } },
+        { name: "close-banner", run: () => notifications.closeBanner() },
+        { name: "manual-dnd-on", run: () => { FakeSystem.dndOn = true; toggles.refreshDndState() } },
+        { name: "dnd-holds-banner-keeps-history", run: () => post(3, "Chat", 1) },
+        { name: "critical-breaks-through-dnd", run: () => post(4, "Alarm", 2) },
+        { name: "dnd-off", run: () => { FakeSystem.dndOn = false; toggles.refreshDndState(); notifications.closeBanner() } },
+        { name: "banner-before-dnd", run: () => post(5, "Chat", 1) },
+        { name: "dnd-on-closes-visible-banner", run: () => { FakeSystem.dndOn = true; toggles.refreshDndState() } },
+        { name: "dnd-off-again", run: () => { FakeSystem.dndOn = false; toggles.refreshDndState() } },
+        { name: "schedule-window-opens", run: () => {
+            fakeSettings.dndScheduleStart = hhmm(-5); fakeSettings.dndScheduleEnd = hhmm(60)
+            fakeSettings.dndScheduleEnabled = true; toggles.evaluateDndSchedule() } },
+        { name: "scheduled-dnd-holds-banner", run: () => post(6, "Chat", 1) },
+        // P5: the mode is asserted twice (hot reload ordering) and removed once.
+        { name: "suppression-on", run: () => {
+            notifications.suppressionRecheckDelay = 60
+            notifications.suppressDaemonBanners = true } },
+        { name: "suppression-reasserted", run: () => {} },
+        { name: "suppression-off", run: () => { notifications.suppressDaemonBanners = false } },
+        { name: "suppression-off-stays-off", run: () => {} },
+        // R67: DynoShell's own notices (reminders, battery) play their own sound, not the notification one too.
+        { name: "own-notice-is-silent", run: () => post(30, "DynoShell", 2) },
+        { name: "other-app-after-it-is-heard", run: () => post(31, "Mail", 2) },
+        // R75: one that its application replaced shows again, without a second sound.
+        { name: "replaced-shows-again", run: () => {
+            fakeSettings.dndScheduleEnabled = false; FakeSystem.dndOn = false; toggles.refreshDndState()
+            notifications.closeBanner(); heard = []
+            inbox = inbox.map(n => n.id === 31 ? Object.assign({}, n, { summary: "2 new" }) : n)
+            FakeSystem.notificationsJson = JSON.stringify(inbox); notifications.refresh() } },
+        { name: "same-again-stays-closed", run: () => { notifications.closeBanner(); notifications.refresh() } },
+        // R75: Mako was started again: it counts from 1 and has forgotten its modes.
+        { name: "daemon-gone", run: () => { notifications.suppressDaemonBanners = true; owner(":1.5", "") } },
+        { name: "daemon-back", run: () => { modesBefore = adds(); FakeSystem.makoModes = []; owner("", ":1.9") } },
+        { name: "first-of-new-daemon", run: () => { heard = []; inbox = []; post(1, "Mail", 1) } }
+    ]
+
+    property int index: -1
+
+    Timer {
+        id: pump
+        interval: 200
+        repeat: false
+        onTriggered: { stage.snap(stage.steps[stage.index].name); stage.next() }
+    }
+
+    function next() {
+        index++
+        if (index >= steps.length) { console.log("HARNESS_DONE"); finished(); return }
+        steps[index].run()
+        pump.restart()
+    }
+
+    Component.onCompleted: Qt.callLater(next)
+}

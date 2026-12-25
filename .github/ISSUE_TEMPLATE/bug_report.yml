@@ -1,0 +1,34 @@
+name: Bug report
+description: Something does not work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Reports from a real session are very welcome: most testing is done in virtual machines. Please do not paste private data (clipboard history, a weather location).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you expected, and what you saw instead. A screenshot or short recording helps.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Hover the idle island while music is playing
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Report file
+      description: |
+        Run `bash ~/.config/quickshell/dynoshell/scripts/bug-report.sh` right after the problem and drop the file it
+        writes (`dynoshell-report.txt` in your home folder) here. It holds versions, screens, changed settings and the
+        log; names, networks, places and addresses are hidden. Look through it first.
+    validations:
+      required: true

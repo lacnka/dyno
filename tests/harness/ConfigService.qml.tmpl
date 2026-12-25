@@ -1,0 +1,91 @@
+import QtQuick
+import "project/components/services"
+import "project/components/data/ConfigSchema.js" as ConfigSchema
+import "project/components/data/ConfigStore.js" as ConfigStore
+
+// Drives the REAL ConfigManager against a plain object standing in for the
+// JsonAdapter in shell.qml.
+Item {
+    id: stage
+    signal finished()
+
+    // Stand-in for the JsonAdapter: real properties, so bindings notify.
+    // The property list below is generated from ConfigSchema.js by config_service_test.py.
+    property QtObject prefs: QtObject {
+        property int schemaVersion: 1
+%%PROPS%%
+    }
+    property string exported: ""
+    property int backups: 0
+
+    ConfigManager {
+        id: mgr
+        preferences: stage.prefs
+        onExportReady: text => stage.exported = text
+        onBackupRequested: stage.backups++
+    }
+
+    function snap(label) {
+        console.log("RESULT " + JSON.stringify({
+            label: label, status: mgr.status, isError: mgr.statusIsError,
+            topOffset: prefs.topOffset, appearanceMode: prefs.appearanceMode, motionSpeed: prefs.motionSpeed,
+            schemaVersion: prefs.schemaVersion, blocked: mgr.saveBlocked, backups: stage.backups, dnd: prefs.dndScheduleEnabled,
+            profiles: mgr.profileNames, muted: prefs.notificationMutedApps, location: prefs.weatherLocationName,
+            exportHasProfiles: stage.exported ? JSON.parse(stage.exported).values.profilesJson !== undefined : null,
+            exportedValuesTopOffset: stage.exported ? JSON.parse(stage.exported).values.topOffset : -1
+        }))
+    }
+
+    property var steps: [
+        { name: "normalize-fixes-bad-file", run: () => {
+            prefs.topOffset = 9999; prefs.appearanceMode = "purple"; prefs.motionSpeed = "fast"
+            mgr.normalizeLoaded() } },
+        { name: "change-and-save-profile", run: () => {
+            prefs.topOffset = 20; prefs.appearanceMode = "light"; prefs.weatherLocationName = "Oslo"
+            mgr.saveProfile("Work") } },
+        { name: "bad-profile-name-refused", run: () => mgr.saveProfile("") },
+        { name: "reset-keeps-profiles", run: () => mgr.resetToDefaults() },
+        { name: "apply-profile", run: () => mgr.applyProfile("Work") },
+        { name: "export", run: () => mgr.exportNow() },
+        { name: "import-garbage", run: () => mgr.importText("nope") },
+        { name: "import-valid", run: () => {
+            prefs.notificationMutedApps = "[\"Slack\"]"
+            mgr.importText(JSON.stringify({ format: "dynoshell-settings", schemaVersion: 2,
+                values: { topOffset: 30, dndScheduleEnabled: true, profilesJson: "{}" } })) } },
+        { name: "delete-profile", run: () => mgr.deleteProfile("Work") },
+        { name: "legacy-file-without-version", run: () => {
+            stage.backups = 0; mgr.saveBlocked = false
+            prefs.schemaVersion = 0; prefs.topOffset = 5000
+            mgr.normalizeLoaded() } },
+        { name: "unreadable-file", run: () => {
+            stage.backups = 0; mgr.saveBlocked = false
+            mgr.loadFailed("damaged JSON") } },
+        { name: "newer-file-left-alone", run: () => {
+            stage.backups = 0; mgr.saveBlocked = false
+            prefs.schemaVersion = 99; prefs.topOffset = 9999
+            mgr.normalizeLoaded() } },
+        { name: "reset-refused-while-blocked", run: () => mgr.resetToDefaults() },
+        { name: "import-refused-while-blocked", run: () => mgr.importText(JSON.stringify({ format: "dynoshell-settings", schemaVersion: 2, values: { topOffset: 30 } })) },
+        { name: "first-run-is-current", run: () => {
+            mgr.saveBlocked = false; prefs.schemaVersion = 0
+            mgr.firstRun() } }
+    ]
+
+    property int index: -1
+
+    Timer {
+        id: pump
+        interval: 60
+        repeat: false
+        onTriggered: { stage.snap(stage.steps[stage.index].name); stage.next() }
+    }
+
+    function next() {
+        index++
+        if (index >= steps.length) { console.log("HARNESS_DONE"); finished(); return }
+        steps[index].run()
+        pump.restart()
+    }
+
+    Component.onCompleted: Qt.callLater(next)
+}

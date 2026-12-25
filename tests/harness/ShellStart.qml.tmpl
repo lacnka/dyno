@@ -1,0 +1,344 @@
+import QtQuick
+import Quickshell.Io
+import Quickshell.Services.Pam
+import Quickshell
+import Quickshell.Hyprland
+import "project/components/data/IpcRoutes.js" as IpcRoutes
+
+// Starts the REAL shell.qml against the stand-ins in stubs/ and drives it the
+// way a person would through `qs ipc call`: every popup, Settings, dark mode,
+// a lock from the open Control Centre and the unlock. Every check prints one
+// RESULT line; shell_start_test.py also fails on any Qt warning.
+Item {
+    id: stage
+
+    signal finished()
+
+    property var shell: null
+    property int checks: 0
+
+    function check(label, ok, detail) {
+        checks++
+        console.log("RESULT " + JSON.stringify({ label: label, ok: !!ok, detail: String(detail) }))
+    }
+
+    function ipc(target) {
+        return FakeSystem.ipc[target]
+    }
+
+    readonly property string settingsPath: "/tmp/.config/dynoshell/settings.json"
+    readonly property var popupNames: ["dashboard", "spotlight", "calendar", "weather", "power", "input", "control-centre"]
+
+    function sessionLock() {
+        return FakeSystem.sessionLocks.length > 0 ? FakeSystem.sessionLocks[FakeSystem.sessionLocks.length - 1] : null
+    }
+
+    function lockContent() {
+        const lock = sessionLock()
+        return lock && lock.surfaces.length > 0 ? lock.surfaces[0].content : null
+    }
+
+    function typePassword(text) {
+        const field = lockContent().passwordField
+        field.inputItem.text = text
+        field.submit()
+    }
+
+    function storedSettings() {
+        try {
+            return JSON.parse(FakeSystem.files[settingsPath] || "{}")
+        } catch (error) {
+            return {}
+        }
+    }
+
+    // The wallpaper picture of screen 0 (an item with parallaxPosition).
+    function wallpaperView(layer) {
+        const win = layer ? layer.windowAt(0) : null
+        const seen = []
+        function walk(o) {
+            if (!o || seen.indexOf(o) >= 0) return null
+            seen.push(o)
+            if (o.parallaxPosition !== undefined && o.slideItem !== undefined) return o
+            for (const list of [o.data, o.children, o.resources, o.contentItem ? [o.contentItem] : null]) {
+                if (!list) continue
+                for (let i = 0; i < list.length; i++) { const f = walk(list[i]); if (f) return f }
+            }
+            return null
+        }
+        return walk(win)
+    }
+    function setWorkspace(id) {
+        const all = {}
+        Quickshell.screens.forEach(sc => all[sc.name] = { activeWorkspace: { id: id } })
+        Hyprland.monitorsByName = all
+    }
+
+    // The wallpaper layer inside the running shell.
+    function wallpaperLayer() {
+        const seen = []
+        function walk(o) {
+            if (!o || seen.indexOf(o) >= 0) return null
+            seen.push(o)
+            if (o.windowCount !== undefined && o.manager !== undefined && o.fillName !== undefined) return o
+            for (const list of [o.data, o.children, o.resources]) {
+                if (!list) continue
+                for (let i = 0; i < list.length; i++) { const f = walk(list[i]); if (f) return f }
+            }
+            return null
+        }
+        return walk(shell)
+    }
+
+    // The first item called `name` inside the running shell.
+    function findNamed(name) {
+        return findWith(o => o.objectName === name)
+    }
+
+    // The first object inside the running shell that `test` accepts.
+    function findWith(test) {
+        const seen = []
+        function walk(o) {
+            if (!o || seen.indexOf(o) >= 0) return null
+            seen.push(o)
+            if (test(o)) return o
+            for (const list of [o.data, o.children, o.resources, o.contentItem ? [o.contentItem] : null]) {
+                if (!list) continue
+                for (let i = 0; i < list.length; i++) { const f = walk(list[i]); if (f) return f }
+            }
+            return null
+        }
+        return walk(shell)
+    }
+
+    // A real mouse click on the middle of `item`, through its window.
+    function clickItem(item) {
+        const point = item.mapToItem(null, item.width / 2, item.height / 2)
+        HarnessCompositor.click(item.Window.window, point.x, point.y)
+    }
+
+    function popupSteps() {
+        const list = []
+        popupNames.forEach(name => {
+            list.push({ wait: 700, run: () => {
+                ipc("island").toggle(name)
+            } })
+            list.push({ wait: 900, run: () => {
+                const id = IpcRoutes.resolvePopup(name)
+                check("popup " + name + " opens", shell.activePopup === id && id !== "", shell.activePopup)
+                ipc("island").toggle(name)
+            } })
+            list.push({ wait: 900, run: () => {
+                check("popup " + name + " closes", shell.activePopup === "", shell.activePopup)
+            } })
+        })
+        return list
+    }
+
+    readonly property var steps: [
+        { wait: 2500, run: () => {
+            check("shell.qml starts", shell !== null, "")
+            check("IPC targets exist", !!ipc("island") && !!ipc("lock") && !!ipc("toggles"), Object.keys(FakeSystem.ipc).join(","))
+            check("no popup open at start", shell && shell.activePopup === "", shell ? shell.activePopup : "-")
+            check("first run writes the settings file", FakeSystem.files[settingsPath] !== undefined, Object.keys(FakeSystem.files).join(","))
+            check("lock screen on by default", storedSettings().lockScreenEnabled === true, FakeSystem.files[settingsPath])
+            check("not locked at start", ipc("lock").isLocked() === false, "")
+            const layer = wallpaperLayer()
+            check("wallpaper off by default: no wallpaper window", layer !== null && layer.windowCount === 0 && storedSettings().wallpaperEnabled === false, layer ? layer.windowCount : "no layer")
+            stage.setWorkspace(4)
+            if (layer) { layer.turnedOn = true; layer.parallax = true }
+        } },
+        { wait: 600, run: () => {
+            const layer = wallpaperLayer()
+            check("wallpaper on: one background window per screen", layer !== null && layer.windowCount > 0, layer ? layer.windowCount : "no layer")
+            const view = stage.wallpaperView(layer)
+            check("parallax: the picture starts at its screen's workspace (4 of 10)", view !== null && Math.abs(view.parallaxPosition - 1 / 3) < 1e-9 && view.parallaxAmount === 10,
+                  view ? view.parallaxPosition + " " + view.parallaxAmount : "no view")
+            stage.setWorkspace(10)
+            const far = view ? view.parallaxPosition : -1
+            stage.setWorkspace(-98)
+            const special = view ? view.parallaxPosition : -1
+            stage.setWorkspace(1)
+            check("parallax: it follows the screen's workspace; a scratchpad keeps the place", far === 1 && special === 1 && view.parallaxPosition === 0, [far, special, view ? view.parallaxPosition : ""].join(","))
+            layer.parallax = false
+            check("parallax off: the picture fits the screen again", view.parallaxAmount === 0, view.parallaxAmount)
+            if (layer) layer.turnedOn = false
+        } },
+        { wait: 300, run: () => {
+            const layer = wallpaperLayer()
+            check("wallpaper off again: its windows are gone", layer !== null && layer.windowCount === 0, layer ? [layer.windowCount, layer.turnedOn, layer.manager].join(",") : "no layer")
+        } }
+    ].concat(popupSteps()).concat([
+        // R56: the reminder form takes the keyboard exclusively; Hyprland then
+        // ends the input grab, which must not close the Calendar.
+        { wait: 300, run: () => {
+            // One clock: the reminders keep the stand-in clock's time.
+            const reminders = stage.findWith(o => o.clock !== undefined && o.filePath !== undefined && typeof o.save === "function")
+            check("Calendar: the reminder service is running", reminders !== null, "")
+            if (reminders) reminders.clock = () => new Date(2026, 11, 18, 10, 30, 0).getTime()
+            ipc("island").toggle("calendar")
+        } },
+        { wait: 900, run: () => {
+            const add = findNamed("calendarAddReminder")
+            check("Calendar: the + button is on screen", add !== null && add.visible && add.width > 0, add)
+            if (add) clickItem(add)
+        } },
+        { wait: 900, run: () => {
+            const add = findNamed("calendarAddReminder")
+            check("Calendar: clicking + keeps the Calendar open", shell.activePopup === IpcRoutes.resolvePopup("calendar"), shell.activePopup)
+            const editor = findNamed("reminderEditor")
+            check("Calendar: clicking + opens the reminder form", editor !== null, "")
+            if (editor) HarnessCompositor.type(editor.Window.window, "Water plants")
+        } },
+        { wait: 400, run: () => {
+            const save = findNamed("reminderSave")
+            check("Reminder form: typed title reaches the field", save !== null && save.enabledLook === true, save ? save.enabledLook : "no button")
+            if (save) clickItem(save)
+        } },
+        { wait: 900, run: () => {
+            const stored = Object.keys(FakeSystem.files).filter(k => /reminders\.json$/.test(k)).map(k => FakeSystem.files[k]).join("")
+            check("Reminder form: Add saves the reminder to disk", stored.indexOf("Water plants") >= 0, stored.slice(0, 160))
+            check("Reminder form: Add closes the form, the Calendar stays", findNamed("reminderEditor") === null && shell.activePopup === IpcRoutes.resolvePopup("calendar"), shell.activePopup)
+            ipc("island").close()
+        } },
+        { wait: 900, run: () => {
+            check("Calendar closes after the form", shell.activePopup === "", shell.activePopup)
+        } },
+        { wait: 300, run: () => {
+            ipc("island").settings()
+        } },
+        { wait: 2500, run: () => {
+            check("Settings opens", shell.settingsWindowOpen === true, "")
+            shell.settingsWindowOpen = false
+        } },
+        { wait: 800, run: () => {
+            check("Settings closes", shell.settingsWindowOpen === false, "")
+            ipc("toggles").darkmode()
+        } },
+        { wait: 1200, run: () => {
+            check("dark mode toggle is saved", storedSettings().appearanceMode === "light", storedSettings().appearanceMode)
+            ipc("toggles").darkmode()
+        } },
+        { wait: 1200, run: () => {
+            check("and back", storedSettings().appearanceMode === "dark", storedSettings().appearanceMode)
+
+            // Control Centre > Lock: the open island closes before the lock.
+            ipc("island").toggle("control-centre")
+        } },
+        { wait: 900, run: () => {
+            check("Control Centre open before the lock", shell.activePopup === "control-centre", shell.activePopup)
+            ipc("lock").lock()
+            check("lock waits for the island to close", ipc("lock").isLocked() === false && !(sessionLock() && sessionLock().locked), "")
+            check("the open popup is closed", shell.activePopup === "", shell.activePopup)
+        } },
+        { wait: 2500, run: () => {
+            check("then the screen is locked", ipc("lock").isLocked() === true && sessionLock() && sessionLock().locked, ipc("lock").isLocked())
+            check("one lock surface", sessionLock() && sessionLock().surfaces.length === 1, sessionLock() ? sessionLock().surfaces.length : "-")
+            check("lock surface shows the island pill", lockContent() && lockContent().showIsland, "")
+            check("lock state file written", FakeSystem.files["/run/user/1000/dynoshell-lock-state"] === "locked\n" || Object.keys(FakeSystem.files).some(k => /dynoshell-lock-state$/.test(k)), Object.keys(FakeSystem.files).join(","))
+            typePassword("wrong")
+        } },
+        { wait: 1500, run: () => {
+            check("wrong password keeps the lock", ipc("lock").isLocked() === true && sessionLock().locked, "")
+            typePassword("correct horse")
+        } },
+        { wait: 2500, run: () => {
+            check("right password unlocks", ipc("lock").isLocked() === false && !sessionLock().locked, ipc("lock").isLocked())
+            check("no lock surface left", sessionLock().surfaces.length === 0, sessionLock().surfaces.length)
+            check("password never written anywhere", JSON.stringify(FakeSystem.files).indexOf("correct horse") < 0
+                  && FakeSystem.log.join("\n").indexOf("correct horse") < 0, "")
+
+            // R72: a notch at the edge of the screen, locked and unlocked.
+            const look = findWith(o => o.notchAmount !== undefined && o.islandTop !== undefined)
+            check("the Island starts in its shape, without turning into it", look !== null && look.settled === true && look.notchAmount === 0, look ? look.settled : "no settings")
+            look.preferences.cornerStyle = "notch"
+        } },
+        { wait: 1200, run: () => {
+            const look = findWith(o => o.notchAmount !== undefined && o.islandTop !== undefined)
+            check("the shape is saved and the Island is at the edge", storedSettings().cornerStyle === "notch" && look.notchAmount === 1 && look.islandTop === 0,
+                  [storedSettings().cornerStyle, look.notchAmount, look.islandTop].join())
+            ipc("lock").lock()
+        } },
+        { wait: 2500, run: () => {
+            const c = lockContent()
+            const look = findWith(o => o.notchAmount !== undefined && o.islandTop !== undefined)
+            check("the lock knows where the notch is", c && c.island.y === 0 && c.island.h === look.restingHeight && c.island.lockY === look.topOffset && c.island.lockH === look.pillHeight,
+                  c ? JSON.stringify(c.island) : "not locked")
+            check("its lock pill floats and is round", c && c.islandPillItem.y > 0 && c.islandPillItem.hang === 0 && c.islandPillItem.smoothness === 0
+                  && Math.abs(c.islandPillItem.y + c.islandPillItem.height / 2 - look.topOffset - look.pillHeight / 2) < 0.5, c ? [c.islandPillItem.y, c.islandPillItem.height].join() : "")
+            typePassword("correct horse")
+        } },
+        { wait: 2500, run: () => {
+            check("a notch unlocks too", ipc("lock").isLocked() === false && !sessionLock().locked, ipc("lock").isLocked())
+            findWith(o => o.notchAmount !== undefined && o.islandTop !== undefined).preferences.cornerStyle = "squircle"
+        } },
+
+        // DynoShell becomes the Hyprland config, is kept, and goes again.
+        { wait: 400, run: () => {
+            const look = findWith(o => o.hyprlandOurs !== undefined)
+            check("a start does not touch the Hyprland config", FakeSystem.configAsked.join() === "refresh,status" && look.hyprlandOurs === false && !findNamed("hyprlandQuestion").visible,
+                  FakeSystem.configAsked.join())
+            ipc("hyprland").use()
+        } },
+        { wait: 500, run: () => {
+            check("IPC hyprland use: the config from before is read before anything changes", FakeSystem.configAsked.join().indexOf("status,read") > 0 && FakeSystem.configAsked.join().indexOf("take") < 0,
+                  FakeSystem.configAsked.join())
+            FakeSystem.configStatus = "main=/h/.config/hypr/hyprland.lua\nown=yes\nwanted=yes\nwaiting=yes\nbackup=/b/1\nprovider=lua\nloaded=yes\nexplicit=\nnow=lua\n"
+        } },
+        { wait: 2500, run: () => {
+            const look = findWith(o => o.hyprlandOurs !== undefined)
+            const words = findNamed("questionWords")
+            check("\"Keep this?\" is asked", look.hyprlandOurs === true && findNamed("hyprlandQuestion").visible && words !== null && /goes back in \d+ seconds/.test(words.text), words ? words.text : "")
+            check("its shortcuts are set and shown", storedSettings().keybindingsJson.indexOf('"terminal":"SUPER+Return"') > 0 && findNamed("questionKeys").text.indexOf("SUPER+Return (terminal)") > 0,
+                  findNamed("questionKeys").text)
+            FakeSystem.configStatus = FakeSystem.configStatus.replace("waiting=yes", "waiting=no")
+            findNamed("keepButton").clicked()
+        } },
+        { wait: 400, run: () => {
+            check("Keep it: the question is gone and the script knows", !findNamed("hyprlandQuestion").visible && FakeSystem.configAsked.indexOf("keep") > 0 && FakeSystem.configAsked.indexOf("back") < 0,
+                  FakeSystem.configAsked.join())
+            FakeSystem.configStatus = FakeSystem.configStatus.replace(/yes/g, "no")
+            ipc("hyprland").back()
+        } },
+        { wait: 2500, run: () => {
+            check("IPC hyprland back: the config from before, without the shortcuts that came along", FakeSystem.configAsked.indexOf("back") > 0
+                  && findWith(o => o.hyprlandOurs !== undefined).hyprlandOurs === false && storedSettings().keybindingsJson.indexOf("SUPER+Return") < 0, storedSettings().keybindingsJson)
+        } }
+    ])
+
+    property int index: -1
+
+    Timer {
+        id: pump
+        onTriggered: stage.next()
+    }
+
+    function next() {
+        index++
+        if (index >= steps.length) {
+            console.log("CHECKS " + checks)
+            console.log("HARNESS_DONE")
+            if (shell)
+                shell.destroy()
+            finished()
+            return
+        }
+        steps[index].run()
+        pump.interval = index + 1 < steps.length ? steps[index + 1].wait : 300
+        pump.start()
+    }
+
+    Component.onCompleted: {
+        FakeSystem.reset()
+        FakePam.reset()
+        FakeSystem.passwdLine = "alex:x:1000:1000:Alex Morgan,,,:/home/alex:/bin/bash"
+        const component = Qt.createComponent("project/shell.qml")
+        if (component.status !== Component.Ready) {
+            console.warn("shell.qml did not compile: " + component.errorString())
+        } else {
+            shell = component.createObject(null)
+        }
+        pump.interval = steps[0].wait
+        pump.start()
+    }
+}

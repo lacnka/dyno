@@ -1,0 +1,117 @@
+import QtQuick
+import Quickshell.Io
+import "project/components/services"
+
+// Drives the REAL TimeDateManager (Settings > Date & Time, the calendar's
+// world clocks) against a fake `timedatectl` and `env TZ=... date`.
+Item {
+    id: stage
+    signal finished()
+
+    TimeDateManager {
+        id: mgr
+    }
+
+    property int mark: 0
+    function since(prefix) { return FakeSystem.log.slice(stage.mark).filter(l => l.indexOf(prefix) === 0) }
+    function check(label, ok, detail) {
+        console.log("RESULT " + JSON.stringify({ label: label, ok: !!ok, detail: detail === undefined ? "" : String(detail) }))
+    }
+
+    readonly property var steps: [
+        { label: "closed", run: () => {}, wait: 200, check: () => {
+            stage.check("with the page closed and no world clock shown nothing runs", FakeSystem.log.length === 0, FakeSystem.log.join(",")) } },
+
+        { label: "open", run: () => { mgr.monitoring = true }, wait: 300, check: () => {
+            stage.check("opening the page reads timedatectl once",
+                stage.since("timedatectl show").length === 1 && mgr.loaded && mgr.available && mgr.status.timezone === "Asia/Jakarta"
+                && mgr.status.ntp && mgr.status.canNtp && mgr.status.synced && FakeSystem.log.length === 1, FakeSystem.log.join(",")) } },
+
+        { label: "zones", run: () => { stage.mark = FakeSystem.log.length; mgr.loadZones(); mgr.loadZones() }, wait: 300, check: () => {
+            stage.check("the time zone list is read once, however often it is asked for",
+                stage.since("timedatectl list-timezones").length === 1 && mgr.zones.length === 6 && mgr.zones[0] === "America/New_York", mgr.zones.join(",")) } },
+
+        { label: "set zone", run: () => { stage.mark = FakeSystem.log.length; mgr.setTimezone("Asia/Tokyo") }, wait: 400, check: () => {
+            stage.check("a new time zone is set with timedatectl, read back, and the user is told the clock may need a restart",
+                stage.since("timedatectl set-timezone Asia/Tokyo").length === 1 && mgr.status.timezone === "Asia/Tokyo" && mgr.zoneChanged
+                && mgr.message.indexOf("restart DynoShell") >= 0 && !mgr.busy && stage.since("timedatectl show").length === 1, mgr.message) } },
+
+        { label: "same zone", run: () => { stage.mark = FakeSystem.log.length; stage.res = mgr.setTimezone("Asia/Tokyo") }, wait: 200, check: () => {
+            stage.check("the zone already in use runs nothing", stage.res === false && FakeSystem.log.length === stage.mark, FakeSystem.log.slice(stage.mark).join(",")) } },
+
+        { label: "ntp off", run: () => { stage.mark = FakeSystem.log.length; mgr.setNtp(false) }, wait: 400, check: () => {
+            stage.check("automatic time can be turned off", stage.since("timedatectl set-ntp false").length === 1 && mgr.status.ntp === false, mgr.message) } },
+
+        { label: "bad time", run: () => { stage.mark = FakeSystem.log.length; stage.res = mgr.setTime("2026-02-30", "10:00") }, wait: 200, check: () => {
+            stage.check("a date that does not exist is refused without running anything",
+                stage.res === false && FakeSystem.log.length === stage.mark && mgr.message.indexOf("real date") >= 0, mgr.message) } },
+
+        { label: "set time", run: () => { stage.mark = FakeSystem.log.length; mgr.setTime("2026-12-20", "14:05") }, wait: 400, check: () => {
+            stage.check("the date and time are set as one argument", FakeSystem.log.slice(stage.mark).indexOf("timedatectl set-time 2026-12-20 14:05:00") >= 0
+                && mgr.message === "Date and time set.", FakeSystem.log.slice(stage.mark).join(",")) } },
+
+        { label: "refused", run: () => { stage.mark = FakeSystem.log.length; FakeSystem.timeChangeExit = 1; mgr.setNtp(true) }, wait: 400, check: () => {
+            const ok = mgr.message.indexOf("password was not given") >= 0 && !mgr.busy && mgr.status.ntp === false
+            FakeSystem.timeChangeExit = 0
+            stage.check("a change the password window refused says so and changes nothing", ok, mgr.message) } },
+
+        { label: "clocks", run: () => {
+            stage.mark = FakeSystem.log.length
+            mgr.clocks = ["Asia/Tokyo", "Europe/Paris"]
+            mgr.clocksWanted = true
+        }, wait: 400, check: () => {
+            stage.check("shown world clocks read their offsets once each, and an hourly refresh runs only while shown",
+                stage.since("env TZ=").length === 2 && mgr.offsets["Asia/Tokyo"] === 540 && mgr.offsets["Europe/Paris"] === 60
+                && stage.hourly() !== null && stage.hourly().running, JSON.stringify(mgr.offsets)) } },
+
+        { label: "hidden", run: () => { mgr.clocksWanted = false }, wait: 100, check: () => {
+            stage.check("hidden world clocks keep no timer running", !stage.hourly().running, "") } },
+
+        { label: "bad clock", run: () => { stage.mark = FakeSystem.log.length; mgr.clocks = ["../etc", "Asia/Jakarta"]; mgr.clocksWanted = true }, wait: 300, check: () => {
+            stage.check("a world clock that is not a time zone name runs nothing",
+                stage.since("env TZ=").length === 1 && stage.since("env TZ=../").length === 0, FakeSystem.log.slice(stage.mark).join(",")) } },
+
+        { label: "missing", run: () => {
+            mgr.clocksWanted = false
+            FakeSystem.timedatectlInstalled = false
+            mgr.monitoring = false
+            mgr.monitoring = true
+        }, wait: 300, check: () => {
+            stage.check("without timedatectl the page is told so", mgr.available === false && mgr.message.indexOf("timedatectl is not available") === 0, mgr.message) } }
+    ]
+
+    property var res: null
+
+    // The hourly offsets refresh (the only repeating timer).
+    function hourly() {
+        for (const o of mgr.data)
+            if (o.interval === 3600000) return o
+        return null
+    }
+
+    property int index: -1
+    property bool phaseCheck: false
+
+    Timer { id: pump; interval: 40; onTriggered: stage.advance() }
+
+    function advance() {
+        const step = steps[index]
+        if (!phaseCheck) {
+            try { if (step.run) step.run() } catch (e) { check(step.label, false, "run threw: " + e) }
+            if (step.check) { phaseCheck = true; pump.interval = step.wait || 40; pump.start(); return }
+        } else {
+            try { step.check() } catch (e) { check(step.label, false, "check threw: " + e) }
+            phaseCheck = false
+        }
+        next()
+    }
+
+    function next() {
+        index++
+        pump.interval = 40
+        if (index >= steps.length) { console.log("HARNESS_DONE"); finished(); return }
+        pump.start()
+    }
+
+    Component.onCompleted: { FakeSystem.reset(); Qt.callLater(next) }
+}

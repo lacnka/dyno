@@ -1,0 +1,10 @@
+[
+  {"name": "idle", "actions": []},
+  {"name": "hover", "actions": ["hover:on"]},
+  {"name": "unhover", "actions": ["hover:off"]},
+  {"name": "media", "actions": ["live:media"]},
+  {"name": "media-hover", "actions": ["hover:on"]},
+  {"name": "media-unhover", "actions": ["hover:off"]},
+  {"name": "hover-hud", "actions": ["hover:on", "live:hud"]},
+  {"name": "hud-end", "actions": ["live:none", "hover:off"]}
+]

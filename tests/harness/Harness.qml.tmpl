@@ -1,0 +1,857 @@
+import QtQuick
+import "project"
+import "project/components"
+import "project/components/theme"
+import "project/components/services" as Services
+import "mocks"
+import Quickshell.Services.SystemTray
+import Quickshell.Io
+
+Item {
+    id: stage
+    width: 1600
+    height: 900
+
+    signal finished()
+
+    // The runner moves the real pointer (the idle surface reacts to a real
+    // HoverHandler); x, y are in this window's coordinates.
+    signal pointerRequested(real x, real y)
+
+    property string activePopup: ""
+    property var scenario: SCENARIO_JSON
+    property var results: []
+    property int stepIndex: -1
+
+    // ---- persisted preferences (mirrors shell.qml JsonAdapter, auto-extracted) ----
+    QtObject {
+        id: prefs
+PREFS_PROPS
+    }
+
+    ColorManager {
+        id: palette
+        themeId: appSettings.accentThemeId
+        appearanceMode: appSettings.appearanceMode
+    }
+
+    IslandSettings {
+        id: appSettings
+        preferences: prefs
+        colorManager: palette
+        iconStyles: iconStylesM
+    }
+
+    // R61: icon styles, as in shell.qml.
+    Services.IconStyleManager {
+        id: iconStylesM
+        styleId: prefs.iconStyle
+        overridesText: prefs.iconOverridesJson
+        onOverridesChangeRequested: text => prefs.iconOverridesJson = text
+    }
+
+    PowerManagerMock { id: powerM }
+    InputManagerMock { id: inputM }
+    WeatherManagerMock { id: weatherM }
+    ConnectivityManagerMock { id: connM }
+    ControlCentreManagerMock { id: ccM; connectivityService: connM }
+    NotificationManagerMock { id: notifM }
+    SystemInfoManagerMock { id: sysInfoM }
+    CommandManagerMock { id: cmdM }
+    ApplicationManagerMock { id: appM }
+
+    Island {
+        id: island
+
+        settings: appSettings
+        systemInfoManager: sysInfoM
+        commandManager: cmdM
+        applicationManager: appM
+        powerManager: powerM
+        inputManager: inputM
+        weatherManager: weatherM
+        controlCentreService: ccM
+        notificationManager: notifM
+
+        activePopup: stage.activePopup
+
+        // The notification centre pill and the banner ask for their popup.
+        onModuleRequested: requestedId => stage.request(requestedId)
+
+        microphoneInUse: stage.micOn
+        screenRecording: stage.recOn
+
+        workspaceItems: stage.wsItems
+        workspacesShown: stage.wsItems.length >= 2
+        workspaceBadge: stage.wsBadge
+
+        x: (stage.width - width) / 2
+        y: appSettings.islandTop
+    }
+
+    // Stand-in for IdleTransientManager (level HUD / mini media).
+    QtObject {
+        id: liveMock
+        property string mode: ""
+        property var hud: ({ kind: "volume", percent: 40, icon: "volume", label: "40%" })
+        property string mediaTitle: "Track"
+        property url mediaArtUrl: ""
+        property bool mediaPlaying: true
+        property bool mediaVisible: false
+        readonly property bool mediaActive: mediaVisible
+    }
+
+    // ---- helpers --------------------------------------------------------
+    function r2(v) { return Math.round(v * 100) / 100 }
+
+    function findLayer() {
+        for (let i = 0; i < island.children.length; ++i) {
+            const c = island.children[i]
+            if (c.controlCentreContentTargetHeight !== undefined)
+                return c
+        }
+        return null
+    }
+
+    // Which popup a viewport shows ("" for anything else in the layer).
+    function popupName(viewport) {
+        for (const name of ["dashboard", "spotlight", "calendar", "weather", "power", "input", "controlCentre", "notifications"])
+            if (viewport.popup !== undefined && viewport.popup === island[name + "Popup"]) return name
+        return ""
+    }
+
+    function snap(label) {
+        const layer = findLayer()
+        const surf = island.surfaceInputRegion
+        const vps = {}
+        if (layer) {
+            for (let i = 0; i < layer.children.length; ++i) {
+                const v = layer.children[i]
+                const n = popupName(v)
+                if (n === "") continue
+                vps[n] = { visible: v.visible, enabled: v.enabled,
+                           x: r2(v.x), y: r2(v.y), w: r2(v.width), h: r2(v.height) }
+            }
+        }
+        return {
+            label: label,
+            activePopup: activePopup,
+            moduleOpen: island.moduleOpen,
+            contentMode: island.contentMode,
+            surface: { w: r2(surf.width), h: r2(surf.height), r: r2(surf.radius) },
+            hovered: island.idleHovered,
+            accent: { strength: r2(appSettings.mediaAccentStrength),
+                      popup: String(appSettings.popupColors.common.accent),
+                      onAccent: String(appSettings.popupColors.common.textOnAccent),
+                      container: String(appSettings.popupColors.common.accentContainer) },
+            idleCentres: idleCentres(),
+            power: powerState(),
+            privacy: privacyState(),
+            workspaces: workspaceState(),
+            notif: notificationState(),
+            wave: waveformState(),
+            shape: shapeState(), glass: glassState(),
+            popupRadii: popupRadii(), surfaceRadius: r2(findSurface().radius),
+            weatherSky: weatherSkyState(),
+            weatherHeader: weatherHeaderState(),
+            icons: iconState(),
+            tray: { pref: appSettings.systemTrayEnabled, hasItems: island.systemTrayHasItems,
+                    count: island.systemTrayInputRegion.itemCount, visible: island.systemTrayInputRegion.visible,
+                    // R59: centres of the first and last item from the pill's ends.
+                    ends: (() => {
+                        const p = island.systemTrayInputRegion
+                        const kids = p.row.children.filter(c => c.visible && c.width > 0)
+                        if (kids.length === 0) return []
+                        const cx = (c) => c.mapToItem(p, c.width / 2, 0).x
+                        return [r2(cx(kids[0])), r2(p.width - cx(kids[kids.length - 1]))]
+                    })(),
+                    h: r2(island.systemTrayInputRegion.height) },
+            trayMenu: trayMenuState(),
+            island: { w: r2(island.implicitWidth), h: r2(island.implicitHeight) },
+            target: { w: r2(island.targetSurfaceWidth), h: r2(island.targetSurfaceHeight),
+                      r: r2(island.targetSurfaceRadius) },
+            closing: { dashboard: island.dashboardPopup.closing, spotlight: island.spotlightPopup.closing,
+                       calendar: island.calendarPopup.closing, weather: island.weatherPopup.closing,
+                       power: island.powerPopup.closing, input: island.inputPopup.closing,
+                       controlCentre: island.controlCentrePopup.closing,
+                       notifications: island.notificationsPopup.closing },
+            activeModuleId: island.activeModuleId,
+            live: { mode: island.idleTransient ? island.idleTransient.mode : "",
+                    mediaVisible: island.idleTransient ? island.idleTransient.mediaVisible : false,
+                    hudW: appSettings.idleHudWidth, pillH: appSettings.pillHeight,
+                    hoverRadius: appSettings.hoverSurfaceRadius(island.idleTransient ? island.idleTransient.mediaVisible : false,
+                                                                island.targetSurfaceWidth, island.targetSurfaceHeight),
+                    expandedH: appSettings.expandedHeight,
+                    // R53: the cover on the left only; the right keeps the normal side padding.
+                    mediaExtraW: appSettings.mediaDecor(appSettings.pillHeight, appSettings.horizontalPadding).leading
+                        - appSettings.horizontalPadding,
+                    hoverCoverSize: appSettings.hoverContentBlockHeight * appSettings.effectiveHoverContentScale },
+            viewports: vps
+        }
+    }
+
+    // Horizontal centres of the idle header (logo + clock) and of the date, and
+    // of the surface, all in window coordinates.
+    function idleCentres() {
+        const c = island.idleContentItem
+        const r = island.surfaceInputRegion
+        const centre = (item) => item.mapToItem(stage, item.width / 2, 0).x
+        // With media the clock and date sit centred right of the cover: half the
+        // cover's room minus half the right padding, in window pixels.
+        const shift = (c.sideWidth - c.trailAt(c.progress)) * c.contentScale / 2
+        return { surface: r2(centre(r)), header: r2(centre(c.headerItem)), date: r2(centre(c.dateItem)),
+                 shift: r2(shift),
+                 coverDecode: c.coverItem.decodeDiameter,
+                 dateOpacity: r2(c.dateItem.opacity) }
+    }
+
+    // The charging indicator and the clock text next to it, in window coordinates.
+    function powerState() {
+        const c = island.idleContentItem
+        const pi = c.powerIndicator
+        const clock = c.clockItem
+        const shown = pi.visible
+        return { mode: pi.mode, shown: shown, w: r2(pi.width),
+                 source: powerM.chargeMode, pref: appSettings.chargeIndicatorEnabled,
+                 x: r2(pi.mapToItem(stage, 0, 0).x),
+                 clockRight: r2(clock.mapToItem(stage, clock.width, 0).x),
+                 clockText: clock.text, separator: prefs.clockSeparator,
+                 spacing: appSettings.itemSpacing,
+                 extraW: shown ? r2(pi.width + appSettings.itemSpacing) : 0,
+                 blinking: pi.blinking,
+                 blinkRunning: pi.blinkTimer.running,
+                 blinkFrameMs: pi.blinkTimer.interval,
+                 pulse: r2(pi.pulse),
+                 motionOn: appSettings.motion.global.motionEnabled,
+                 lowResource: appSettings.motion.global.lowResourceMode }
+    }
+
+    // A stand-in tray menu: entries like Quickshell's QsMenuEntry.
+    Component {
+        id: menuEntryFactory
+        QtObject {
+            property string text: ""
+            property string icon: ""
+            property bool isSeparator: false
+            property bool enabled: true
+            property int buttonType: 0
+            property int checkState: 0
+            property bool hasChildren: false
+            property var entries: []
+            // Reference counting like Quickshell's menu handle: the whole
+            // tree is gone once the top menu has no opener left, and is
+            // read again from the app when an opener comes back.
+            property bool alive: true
+            property int refs: 0
+            property var tree: null
+            function ref() {
+                refs += 1
+                if (refs === 1 && tree !== null)
+                    for (const item of tree) item.alive = true
+            }
+            function unref() {
+                refs -= 1
+                if (refs === 0 && tree !== null)
+                    for (const item of tree) item.alive = false
+            }
+            signal triggered()
+            onTriggered: stage.menuLog = stage.menuLog.concat([text])
+        }
+    }
+
+    property var menuLog: []
+    property var fakeMenu: null
+
+    function makeMenu() {
+        const e = (o) => menuEntryFactory.createObject(stage, o)
+        const sub = e({ text: "<u>M</u>ore", hasChildren: true })
+        sub.entries = [e({ text: "Deep option" }), e({ text: "Radio", buttonType: 2, checkState: 2 })]
+        const root = e({ text: "root" })
+        root.entries = [e({ text: "<u>S</u>how window" }), e({ text: "Muted", buttonType: 1, checkState: 2 }),
+                        e({ isSeparator: true }), sub, e({ text: "Disabled", enabled: false }), e({ text: "<u>Q</u>uit" })]
+        root.tree = [root, sub]
+        return root
+    }
+
+    function menuRows() {
+        const m = island.trayMenuItem
+        const found = []
+        const walk = (item) => {
+            for (const child of item.children) {
+                if (child.text !== undefined && child.clicked !== undefined && child.visible && child.height > 0)
+                    found.push(child)
+                walk(child)
+            }
+        }
+        walk(m.column)
+        return found
+    }
+
+    function trayMenuState() {
+        const m = island.trayMenuItem
+        const tray = island.systemTrayInputRegion
+        return { open: m.open, visible: m.visible, opacity: r2(m.opacity),
+                 x: r2(m.mapToItem(stage, 0, 0).x), y: r2(m.mapToItem(stage, 0, 0).y), w: r2(m.width), h: r2(m.height),
+                 rows: menuRows().map(r => r.text), depth: m.stack.length, log: menuLog.slice(),
+                 listH: r2(m.list.height), contentH: r2(m.list.contentHeight), contentY: r2(m.list.contentY),
+                 maxListH: r2(m.maxListHeight), fadeTop: r2(m.edgeMask.topFade), fadeBottom: r2(m.edgeMask.bottomFade),
+                 windowW: r2(stage.width) }
+    }
+
+    property var wsItems: []
+    property string wsBadge: ""
+
+    // The workspace indicator in the workspace pill (R53: the pill module has
+    // none) and the badge circle, in window coordinates.
+    function workspaceState() {
+        const wi = island.workspacePillItem.indicator
+        const right = (item) => item ? r2(item.mapToItem(stage, item.width, 0).x) : 0
+        const entries = wi.row.children.filter(i => i.modelData !== undefined)
+        return { items: wsItems.length, active: wsItems.filter(i => i.active).length,
+                 // The badge only when it is turned on in Settings > Island.
+                 badge: appSettings.workspaceBadgeEnabled ? wsBadge : "", rawBadge: wsBadge,
+                 pillPref: appSettings.workspacePillEnabled,
+                 indicatorW: r2(wi.width), moduleIndicators: countWorkspaceIndicators(island.pillModuleItem),
+                 entryWidths: entries.map(e => r2(e.width)),
+                 badgeSize: island.workspaceBadgeSize, badgeWidth: island.workspaceBadgeWidth, badgeOpacity: r2(island.idleContentItem.parent.badgeItem.opacity),
+                 badgeText: island.idleContentItem.parent.badgeItem.text,
+                 contentOpacity: r2(island.idleContentItem.opacity),
+                 pillHeight: island.settings.pillHeight,
+                 badgeInkOff: inkOffset(island.idleContentItem.parent.badgeItem.glyph),
+                 badgeSurfaceOff: inkOffsetTo(island.idleContentItem.parent.badgeItem.glyph, findSurface()),
+                 capsuleInkOff: entries.filter(e => e.active).map(e => inkOffset(e.children.find(c => c.inkRect !== undefined))),
+                 // The optical nudge each number asks for (R64), in window pixels.
+                 capsuleNudge: entries.filter(e => e.active).map(e => {
+                     const g = e.children.find(c => c.inkRect !== undefined)
+                     return { text: g.label.text, dx: r2(-g.leadingFlag * g.flagCorrection / 2), flag: r2(g.leadingFlag),
+                              inkCurrent: inkIsCurrent(g) }
+                 }),
+                 capsuleHeight: wi.capsuleHeight, numberSize: wi.numberPixelSize, moduleHeight: island.settings.moduleHeight,
+                 // The workspace pill left of the resting island.
+                 pillShown: island.workspacePillShown, pillOpacity: r2(island.workspacePillItem.opacity),
+                 pillRight: right(island.workspacePillItem), pillH: r2(island.workspacePillItem.height),
+                 surfaceLeft: r2(findSurface().mapToItem(stage, 0, 0).x), gap: island.settings.systemTrayGap,
+                 // R59: where the first and last item's centres sit from the pill's
+                 // ends, the visible gaps between neighbours and the air unit.
+                 pillEnds: (() => {
+                     const p = island.workspacePillItem
+                     const vis = wi.row.children.filter(e => e.modelData !== undefined)
+                     if (vis.length === 0) return []
+                     // The centre of each end item's round end (a capsule's
+                     // end arc, not its middle).
+                     const first = vis[0], last = vis[vis.length - 1]
+                     return [r2(first.mapToItem(p, first.visibleHeight / 2, 0).x),
+                             r2(p.width - last.mapToItem(p, last.width - last.visibleHeight / 2, 0).x)]
+                 })(),
+                 pillGaps: (() => {
+                     const vis = wi.row.children.filter(e => e.modelData !== undefined)
+                     const out = []
+                     for (let i = 1; i < vis.length; ++i)
+                         out.push(r2(vis[i].mapToItem(stage, 0, 0).x - vis[i - 1].mapToItem(stage, vis[i - 1].width, 0).x))
+                     return out
+                 })(),
+                 air: wi.air,
+                 pillInkOff: island.workspacePillItem.indicator.row.children
+                     .filter(e => e.modelData !== undefined && e.active)
+                     .map(e => opticalInkOffset(e.children.find(c => c.inkRect !== undefined))) }
+    }
+
+    // How far the ink centre of a CentredGlyphText is from the centre of the
+    // item it fills, in window pixels: [dx, dy].
+    function inkOffset(g) {
+        if (!g || g.label.text === "")
+            return [0, 0]
+        const r = g.inkRect
+        const ink = g.label.mapToItem(stage, r.x + r.width / 2, g.label.baselineOffset + r.y + r.height / 2)
+        const box = g.mapToItem(stage, g.width / 2, g.height / 2)
+        return [r2(ink.x - box.x), r2(ink.y - box.y)]
+    }
+
+    // Whether a CentredGlyphText's ink box was measured in the font it is
+    // drawn in now (R64: a font set after the text left a stale box).
+    function inkIsCurrent(g) {
+        if (!g || g.label.text === "")
+            return true
+        const m = Qt.createQmlObject("import QtQuick; FontMetrics {}", stage)
+        m.font = g.label.font
+        const fresh = m.tightBoundingRect(g.label.text)
+        m.destroy()
+        const r = g.inkRect
+        return fresh.x === r.x && fresh.y === r.y && fresh.width === r.width && fresh.height === r.height
+    }
+
+    // inkOffset less the nudge the text asks for on purpose (a leading "1", R64).
+    function opticalInkOffset(g) {
+        const off = inkOffset(g)
+        if (!g || g.label.text === "")
+            return off
+        return [r2(off[0] + g.leadingFlag * g.flagCorrection / 2), off[1]]
+    }
+
+    // The same, measured from the centre of another item (the island surface).
+    function inkOffsetTo(g, target) {
+        if (!g || !target || g.label.text === "")
+            return [0, 0]
+        const r = g.inkRect
+        const ink = g.label.mapToItem(stage, r.x + r.width / 2, g.label.baselineOffset + r.y + r.height / 2)
+        const box = target.mapToItem(stage, target.width / 2, target.height / 2)
+        return [r2(ink.x - box.x), r2(ink.y - box.y)]
+    }
+
+    // The island's shared surface (the shape that morphs).
+    function findSurface() { return island.surfaceShapeItem }
+
+    // The shape of the surface and where the pills beside it stand (R72).
+    // What each popup makes the corners of its cards from.
+    function popupRadii() {
+        const layer = findLayer()
+        const radii = []
+        for (let i = 0; layer && i < layer.children.length; ++i) {
+            const p = layer.children[i]
+            if (p.surfaceRadius !== undefined)
+                radii.push({ name: popupName(p), visible: p.visible, radius: r2(p.surfaceRadius) })
+        }
+        return radii
+    }
+
+    // R76: which of the shell's faces are glass, and what they lie on the desktop with.
+    function glassState() {
+        const face = item => {
+            const shape = item.solid !== undefined || item.paneSettings !== undefined ? item : Array.from(item.children).find(c => c.solid !== undefined)
+            const shadows = Array.from(shape.children).filter(c => c.shadowSettings !== undefined && c.cornerRadius !== undefined)
+            return { colour: String(shape.color), alpha: r2(shape.color.a), light: r2(shape.glass), shadow: shadows.some(s => s.visible), shown: shape.visible, pane: r2(shape.pane ? shape.pane.width : 0) }
+        }
+        const outer = Array.from(findSurface().parent.children).find(c => c.shadowSettings !== undefined && c.cornerRadius !== undefined)
+        return { on: prefs.glassEnabled, popups: prefs.glassPopups, pills: prefs.glassPills, menus: prefs.glassMenus,
+                 clear: prefs.glassClearness, popupClear: prefs.glassPopupClearness, readable: prefs.glassReadable,
+                 strength: prefs.glassLight, batteryOff: prefs.glassSolidOnBattery,
+                 contrast: appSettings.highContrast, low: prefs.lowResourceMode, blurs: appSettings.hyprlandBlurs, battery: appSettings.onBattery,
+                 held: appSettings.glass.held,
+                 surface: face(findSurface()), outerShadow: outer.visible, pill: face(island.workspacePillItem), menu: face(island.trayMenuItem),
+                 cards: String(appSettings.islandColors.common.surfaceContainer), solidCards: String(appSettings.popupColors.common.surfaceContainer),
+                 face: String(appSettings.idleColors.surfaceColor) }
+    }
+
+    function shapeState() {
+        const s = findSurface()
+        const at = item => item.mapToItem(stage, 0, 0)
+        const pill = item => ({ x: r2(at(item).x), right: r2(at(item).x + item.width), y: r2(at(item).y), h: r2(item.height),
+                                shown: item.visible && item.opacity > 0.99, smooth: r2(item.children.find(c => c.smoothness !== undefined).smoothness) })
+        return { style: appSettings.cornerStyle, notchAmount: r2(appSettings.notchAmount),
+                 smoothness: r2(appSettings.cornerSmoothness), surfaceSmoothness: r2(s.smoothness),
+                 hang: r2(s.hang), shoulder: r2(s.shoulder), lower: r2(s.corners.lower), upper: r2(s.corners.upper),
+                 roundRadius: r2(s.roundRadius), radius: r2(s.radius),
+                 x: r2(at(s).x), y: r2(at(s).y), w: r2(s.width), h: r2(s.height),
+                 topOffset: appSettings.topOffset, reserved: appSettings.idleReservedTopHeight,
+                 windowGap: appSettings.idleWindowGap - appSettings.idleWorkspaceTopGapCompensation,
+                 expanded: appSettings.expandedHeight, pillHeight: appSettings.pillHeight,
+                 calendarRadius: appSettings.calendarPopupRadius, scale: r2(appSettings.popupCornerScale),
+                 tray: pill(island.systemTrayInputRegion), workspaces: pill(island.workspacePillItem),
+                 wave: pill(island.waveformPillItem), gap: appSettings.systemTrayGap }
+    }
+
+    // The waveform pill right of the island, and the notification pill right of it.
+    function waveformState() {
+        const p = island.waveformPillItem
+        const n = island.notificationCentreInputRegion
+        const x = (item) => r2(item.mapToItem(stage, 0, 0).x)
+        const surf = findSurface()
+        const w = p.waveform
+        return { shown: island.waveformPillShown, opacity: r2(p.opacity), visible: p.visible,
+                 left: x(p), right: r2(x(p) + p.width), w: r2(p.width), h: r2(p.height),
+                 surfaceRight: r2(x(surf) + surf.width), gap: appSettings.notificationCentreGap,
+                 trayH: appSettings.systemTrayHeight,
+                 notifShown: n.enabled, notifLeft: x(n),
+                 inkDx: r2(x(w) + w.width / 2 - (x(p) + p.width / 2)),
+                 // R59: side air of the waveform block vs its air above and below.
+                 sideAir: r2((p.width - w.width) / 2), barAir: r2((p.height - w.maxHeight) / 2),
+                 animating: w.animating, playing: w.playing,
+                 media: island.idleTransient ? island.idleTransient.mediaVisible : false,
+                 enabledPref: appSettings.waveformPillEnabled,
+                 idleWaveforms: countWaveforms(island.idleContentItem),
+                 moduleWaveforms: countWaveforms(island.pillModuleItem) }
+    }
+
+    // Workspace indicators inside an item tree (the pill module must have none).
+    function countWorkspaceIndicators(item) {
+        if (!item)
+            return 0
+        let n = item.numberPixelSize !== undefined && item.row !== undefined ? 1 : 0
+        for (let i = 0; i < item.children.length; ++i)
+            n += countWorkspaceIndicators(item.children[i])
+        return n
+    }
+
+    // Waveforms inside an item tree (the idle content must have none now).
+    // R60: the Weather sky; null while no Weather popup exists.
+    function findNamed(item, name) {
+        if (!item)
+            return null
+        if (item.objectName === name)
+            return item
+        for (let i = 0; i < item.children.length; ++i) {
+            const f = findNamed(item.children[i], name)
+            if (f)
+                return f
+        }
+        return null
+    }
+
+    function weatherSkyState() {
+        const s = findNamed(island, "weatherSky")
+        if (!s)
+            return null
+        return { settle: r2(s.settle), settling: s.settling, motion: s.motionEnabled,
+                 kind: s.look.scene, top: String(s.look.top), reach: r2(s.reach), h: r2(s.height) }
+    }
+
+    // R67: where the place name ends against its popup; null while no Weather popup exists.
+    function weatherHeaderState() {
+        const place = findNamed(island, "weatherPlace")
+        const sky = findNamed(island, "weatherSky")
+        if (!place || !sky || !place.visible || place.width <= 0)
+            return null
+        return { drawnRight: r2(place.mapToItem(stage, Math.min(place.width, place.contentWidth), 0).x),
+                 popupRight: r2(sky.mapToItem(stage, sky.width, 0).x), truncated: place.truncated }
+    }
+
+    // R61: the icons on screen that show a given URL, with their load status.
+    function iconsShowing(item, url, out) {
+        if (!item)
+            return out
+        if (item.source !== undefined && item.status !== undefined && item.tintEnabled !== undefined
+                && String(item.source).indexOf(url) === 0 && item.visible)
+            out.push({ status: item.status, tint: item.tintEnabled })
+        for (let i = 0; i < item.children.length; ++i)
+            iconsShowing(item.children[i], url, out)
+        return out
+    }
+
+    function iconState() {
+        const url = String(appSettings.iconUrl("control-centre/notifications"))
+        return { style: iconStylesM.activeStyle, packed: url.indexOf("data:image/svg+xml") === 0,
+                 lucide: url.indexOf("assets/icons/control-centre/notifications.svg") >= 0,
+                 shown: iconsShowing(island, "data:image/svg+xml", []), loaded: Object.keys(iconStylesM.packs) }
+    }
+
+    function countWaveforms(item) {
+        if (!item)
+            return 0
+        let n = item.barCount !== undefined && item.restHeight !== undefined ? 1 : 0
+        for (let i = 0; i < item.children.length; ++i)
+            n += countWaveforms(item.children[i])
+        return n
+    }
+
+    // The most lines any visible text under `item` is drawn on (R67: banner text stays on one line each).
+    function maxTextLines(item) {
+        let most = 0
+        for (const c of item.children) {
+            if (!c.visible) continue
+            if (c.lineCount !== undefined && c.text !== undefined) most = Math.max(most, c.lineCount)
+            most = Math.max(most, maxTextLines(c))
+        }
+        return most
+    }
+
+    // The banner (the island grown into a card) and the notification centre.
+    function notificationState() {
+        const b = island.bannerItem
+        const layer = findLayer()
+        return { bannerShown: island.bannerShown, bannerVisible: b.visible,
+                 bannerOpacity: r2(b.contentOpacity), bannerH: r2(b.bannerHeight),
+                 bannerW: appSettings.notificationBannerWidth, bannerRadius: appSettings.notificationBannerRadius,
+                 bannerActions: b.actions.length,
+                 bannerMaxLines: maxTextLines(b),
+                 idleContentOpacity: r2(island.idleContentItem.opacity),
+                 popupH: layer ? r2(layer.notificationsContentHeight) : -1,
+                 popupOpen: island.notificationsPopup.open,
+                 pillHeight: appSettings.pillHeight, moduleHeight: appSettings.moduleHeight,
+                 gap: appSettings.notificationsPopupGap, inset: appSettings.notificationsPopupOuterInset,
+                 count: notifM.notificationCount, flashes: island.visualAlertCount,
+                 flashOpacity: r2(island.visualAlertOpacity) }
+    }
+
+    function makeNotifications(count) {
+        const list = []
+        for (let i = 0; i < count; ++i)
+            list.push({ id: 100 + i, app: i % 2 ? "Mail" : "Chat", app_name: i % 2 ? "Mail" : "Chat", app_icon: "",
+                        summary: "Message " + (i + 1), body: "Body text", actions: [], groupCount: 1 })
+        return list
+    }
+
+    property bool micOn: false
+    property bool recOn: false
+
+    // The privacy dots: red before the OS logo, orange after the clock group,
+    // on the idle surface and in the open pill module, in window coordinates.
+    function privacyState() {
+        const c = island.idleContentItem
+        const p = island.pillModuleItem
+        const left = (item) => r2(item.mapToItem(stage, 0, 0).x)
+        const right = (item) => r2(item.mapToItem(stage, item.width, 0).x)
+        const logo = c.logoItem
+        const pi = c.powerIndicator
+        const lastIdle = pi.visible ? pi : c.clockItem
+        const pillRow = p.microphoneDot.parent
+        const pillItems = pillRow.children.filter(i => i.visible && i.width > 0 && i !== p.microphoneDot && i !== p.recordingDot)
+        const mic = c.microphoneDot, rec = c.recordingDot
+        // Turned off in Settings > Island, no dot is expected.
+        const on = appSettings.privacyDotsEnabled
+        return { mic: stage.micOn && on, rec: stage.recOn && on, pref: on,
+                 idleMicShown: mic.visible, idleRecShown: rec.visible,
+                 idleMicRight: right(mic), idleLogoLeft: left(logo),
+                 idleRecLeft: left(rec), idleLastRight: right(lastIdle),
+                 pillMicShown: p.microphoneDot.visible, pillRecShown: p.recordingDot.visible,
+                 pillMicRight: right(p.microphoneDot), pillFirstLeft: pillItems.length ? left(pillItems[0]) : 0,
+                 pillRecLeft: left(p.recordingDot), pillLastRight: pillItems.length ? right(pillItems[pillItems.length - 1]) : 0,
+                 // The dots blink only on the surface that is shown; the idle content faded out (under the
+                 // workspace badge, a level or a banner) shows none (R67).
+                 idleFaded: !island.moduleOpen && !c.enabled,
+                 micBlinking: (island.moduleOpen ? p.microphoneDot : mic).blinking,
+                 recBlinking: (island.moduleOpen ? p.recordingDot : rec).blinking,
+                 hiddenBlinking: (island.moduleOpen ? mic : p.microphoneDot).blinking
+                     || (island.moduleOpen ? rec : p.recordingDot).blinking,
+                 extraW: (mic.visible ? r2(mic.width + appSettings.itemSpacing) : 0)
+                         + (rec.visible ? r2(rec.width + appSettings.itemSpacing) : 0) }
+    }
+
+    function sig() {
+        const s = island.surfaceInputRegion
+        return [r2(s.width), r2(s.height), r2(s.radius), island.contentMode,
+                r2(appSettings.mediaAccentStrength), String(appSettings.popupColors.common.accent),
+                island.closingPopup ? island.closingPopup.moduleId : ""].join("|")
+    }
+
+    // Same routing rules as shell.qml onModuleRequested.
+    function request(id) {
+        const target = id === "system-info" ? "dashboard" : id
+        // A user can only click a module button while the module is open.
+        if (!island.moduleOpen) island.openModules()
+        activePopup = (activePopup === target) ? "" : target
+    }
+
+    function act(a) {
+        if (a === "open") island.openModules()
+        else if (a === "close") island.closeModules()
+        else if (a === "none") activePopup = ""
+        else if (a.indexOf("req:") === 0) request(a.substring(4))
+        else if (a.indexOf("power:") === 0) {
+            // "charging", "plugged" or "none" (on battery / no battery).
+            const kind = a.substring(6)
+            powerM.chargeMode = kind === "none" ? "" : kind
+        }
+        else if (a.indexOf("glass:") === 0) {
+            // What the shell learns from Hyprland and from the battery.
+            if (a === "glass:blur" || a === "glass:noblur") appSettings.hyprlandBlurs = a === "glass:blur"
+            else appSettings.onBattery = a === "glass:battery"
+        }
+        else if (a === "traymenu:open") {
+            if (!fakeMenu) fakeMenu = makeMenu()
+            island.trayMenuItem.x = 100
+            island.trayMenuItem.y = 46
+            island.trayMenuItem.openMenu(fakeMenu)
+        }
+        else if (a === "traymenu:long") {
+            // An update list: 40 plain entries (R58: caps at 12 rows, scrolls).
+            const e = (o) => menuEntryFactory.createObject(stage, o)
+            const long = e({ text: "long" })
+            const entries = []
+            for (let i = 1; i <= 40; ++i) entries.push(e({ text: "Update " + i }))
+            long.entries = entries
+            long.tree = [long]
+            island.trayMenuItem.x = 100
+            island.trayMenuItem.y = 46
+            island.trayMenuItem.openMenu(long)
+        }
+        else if (a === "traymenu:scrollend") {
+            const l = island.trayMenuItem.list
+            l.contentY = l.contentHeight - l.height
+        }
+        else if (a.indexOf("traymenu:click:") === 0) {
+            const label = a.substring(15)
+            const row = menuRows().find(r => r.text === label)
+            if (row) row.clicked(); else console.warn("HARNESS no menu row", label)
+        }
+        else if (a === "traymenu:outside") {
+            island.closeTrayMenu()
+        }
+        else if (a.indexOf("ws:") === 0) {
+            // "ws:1,3*,5": workspaces with windows, * = focused; "ws:" = none.
+            const v = a.substring(3)
+            wsItems = v === "" ? [] : v.split(",").map(t => ({ id: parseInt(t), label: String(parseInt(t)), active: t.indexOf("*") >= 0 }))
+        }
+        else if (a.indexOf("tray:") === 0) {
+            // "tray:N": N active tray icons.
+            const n = parseInt(a.substring(5))
+            const list = []
+            for (let i = 0; i < n; ++i)
+                list.push({ id: "tray-" + i, status: 1, icon: "", title: "App " + i, hasMenu: false, onlyMenu: false,
+                            activate: () => {}, secondaryActivate: () => {} })
+            SystemTray.items = { values: list }
+        }
+        else if (a.indexOf("badge:") === 0) {
+            const v = a.substring(6)
+            wsBadge = v === "none" ? "" : v
+        }
+        else if (a.indexOf("notif:") === 0) {
+            // "notif:N" N notifications; "notif:toggle" the pill; "notif:bannerclick" a click on the banner.
+            const v = a.substring(6)
+            if (v === "toggle") island.toggleNotificationCentrePopup()
+            else if (v === "bannerclick") island.bannerItem.openRequested()
+            else {
+                notifM.notifications = makeNotifications(parseInt(v))
+                notifM.notificationCount = notifM.notifications.length
+                notifM.hasNotifications = notifM.notifications.length > 0
+            }
+        }
+        else if (a === "weather:long-place") {
+            // R67: a loaded forecast for a place with a very long name.
+            weatherM.locationLabel = "Kecamatan Tanjung Priok, Daerah Khusus Ibukota Jakarta, Indonesia"
+            weatherM.currentWeather = { temperature_2m: 27, apparent_temperature: 30, relative_humidity_2m: 80,
+                wind_speed_10m: 9, weather_code: 2, is_day: 1 }
+            weatherM.status = "ready"
+        }
+        else if (a.indexOf("banner:") === 0) {
+            // "on", "actions" (with two actions), "multiline" (line breaks in every text) or "off".
+            const v = a.substring(7)
+            if (v === "off") {
+                notifM.bannerVisible = false
+                notifM.bannerNotification = null
+            } else {
+                const multi = v === "multiline"
+                notifM.bannerNotification = { id: 7, app: "Chat", app_name: multi ? "Chat\nbeta" : "Chat", app_icon: "",
+                    summary: multi ? "Ayu\nand two others" : "Ayu",
+                    body: multi ? "Lunch at 12?\nThe usual place.\nBring the slides." : "Lunch at 12?",
+                    actions: v === "actions" ? [{ key: "reply", label: "Reply" }, { key: "read", label: "Mark read" }] : [] }
+                notifM.bannerVisible = true
+            }
+        }
+        else if (a.indexOf("privacy:") === 0) {
+            // "mic", "rec", "both" or "none".
+            const kind = a.substring(8)
+            micOn = kind === "mic" || kind === "both"
+            recOn = kind === "rec" || kind === "both"
+        }
+        else if (a.indexOf("media:") === 0) {
+            // "media:playing" or "media:paused".
+            liveMock.mediaPlaying = a.substring(6) === "playing"
+        }
+        else if (a.indexOf("live:") === 0) {
+            const kind = a.substring(5)
+            // "media" shows the player and ends any HUD; "hud" keeps the player; "none" clears both.
+            liveMock.mode = kind === "hud" ? "hud" : ""
+            if (kind === "media") liveMock.mediaVisible = true
+            if (kind === "none") liveMock.mediaVisible = false
+            island.idleTransient = liveMock
+        }
+        else if (a === "hover:on") {
+            const r = island.surfaceInputRegion
+            const p = r.mapToItem(stage, r.width / 2, r.height / 2)
+            pointerRequested(p.x, p.y)
+        }
+        else if (a === "hover:off") pointerRequested(stage.width - 2, stage.height - 2)
+        else if (a.indexOf("accent:") === 0) {
+            // The colour of the cover that is playing ("none" = no cover colour).
+            const v = a.substring(7)
+            appSettings.mediaAccentSource = (v === "none") ? "" : v
+        }
+        else if (a.indexOf("cfg:") === 0) {
+            const kv = a.substring(4).split("=")
+            appSettings[kv[0]] = Number(kv[1])
+        }
+        else if (a.indexOf("pref:") === 0) {
+            const kv = a.substring(5).split("=")
+            prefs[kv[0]] = (kv[1] === "true") ? true : (kv[1] === "false") ? false : kv[1]
+        }
+        else console.warn("HARNESS unknown action", a)
+    }
+
+    // ---- step machine ---------------------------------------------------
+    property string lastSig: ""
+    property int stableMs: 0
+    property int elapsedMs: 0
+    property var pendingActions: []
+
+    // One reading of the surface and of the module viewport per tick, so a
+    // morph in flight can be checked (content must not run ahead of the surface).
+    property var samples: []
+
+    function sample() {
+        const v = island.moduleViewportItem
+        const s = island.surfaceInputRegion
+        // Popups being closed: how tall their viewport still is, against
+        // their content, and how far the content has faded.
+        const layer = findLayer()
+        const fades = []
+        if (layer)
+            for (let i = 0; i < layer.children.length; ++i) {
+                const p = layer.children[i]
+                if (p.fading && p.visible)
+                    fades.push({ name: popupName(p), fh: r2(p.height),
+                                 ch: r2(p.contentHeight), fo: r2(p.contentOpacity) })
+            }
+        if (samples.length < 80)
+            samples.push({ fades: fades, sx: r2(s.x), sw: r2(s.width), sh: r2(s.height), vis: v.visible,
+                           vw: r2(v.width), vh: r2(v.height), vx: r2(v.x), vy: r2(v.y),
+                           op: r2(island.moduleRevealOpacity), mp: r2(island.surfaceMorphProgress), cm: island.contentMode, open: island.moduleOpen,
+                           target: r2(island.moduleContentWidth) })
+    }
+
+    Timer {
+        id: pump
+        interval: 40
+        repeat: true
+        running: false
+        onTriggered: {
+            stage.sample()
+            if (stage.pendingActions.length > 0) {
+                const item = stage.pendingActions[0]
+                item.delay -= 40
+                if (item.delay <= 0) {
+                    stage.pendingActions.shift()
+                    stage.act(item.action)
+                    stage.lastSig = ""; stage.stableMs = 0
+                }
+                stage.elapsedMs += 40
+                return
+            }
+            stage.elapsedMs += 40
+            const s = stage.sig()
+            if (s === stage.lastSig) stage.stableMs += 40
+            else { stage.stableMs = 0; stage.lastSig = s }
+            if (stage.stableMs >= 480 || stage.elapsedMs >= 4000) {
+                const step = stage.scenario[stage.stepIndex]
+                const out = stage.snap(step.name)
+                out.settled = stage.stableMs >= 480
+                out.samples = stage.samples
+                console.log("RESULT " + JSON.stringify(out))
+                stage.next()
+            }
+        }
+    }
+
+    function next() {
+        stepIndex++
+        if (stepIndex >= scenario.length) {
+            pump.running = false
+            console.log("HARNESS_DONE")
+            finished()
+            return
+        }
+        const step = scenario[stepIndex]
+        pendingActions = step.actions.map(a => (typeof a === "string") ? { action: a, delay: 0 } : { action: a[0], delay: a[1] })
+        elapsedMs = 0; stableMs = 0; lastSig = ""; samples = []
+        pump.running = true
+    }
+
+    Component.onCompleted: {
+        // R61: the icon style files, where IconStyleManager reads them.
+        const packs = ICON_PACKS_JSON
+        const files = Object.assign({}, FakeSystem.files)
+        for (const id in packs)
+            files[decodeURIComponent(String(Qt.resolvedUrl("project/assets/icon-styles/" + id + ".json")).replace(/^file:\/\//, ""))] = packs[id]
+        FakeSystem.files = files
+        Qt.callLater(next)
+    }
+}

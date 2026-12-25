@@ -1,0 +1,19 @@
+[
+  {"name": "idle", "actions": []},
+  {"name": "banner", "actions": ["notif:2", "banner:on"]},
+  {"name": "banner-actions", "actions": ["banner:actions"]},
+  {"name": "banner-off", "actions": ["banner:off"]},
+  {"name": "banner-multiline", "actions": ["banner:multiline"]},
+  {"name": "banner-multiline-off", "actions": ["banner:off"]},
+  {"name": "open-centre", "actions": ["notif:toggle"]},
+  {"name": "more-notifications", "actions": ["notif:5"]},
+  {"name": "banner-while-open", "actions": ["banner:on"]},
+  {"name": "close-centre", "actions": ["banner:off", "notif:toggle", "close"]},
+  {"name": "banner-again", "actions": ["banner:on"]},
+  {"name": "alert-on", "actions": ["banner:off", "pref:visualAlert=true"]},
+  {"name": "banner-alert", "actions": ["banner:on"]},
+  {"name": "alert-off", "actions": ["banner:off", "pref:visualAlert=false"]},
+  {"name": "banner-quiet", "actions": ["banner:on"]},
+  {"name": "banner-click", "actions": ["notif:bannerclick"]},
+  {"name": "done", "actions": ["banner:off", "none", "close"]}
+]

@@ -1,0 +1,20 @@
+[
+  {"name": "idle", "actions": []},
+  {"name": "microphone", "actions": ["privacy:mic"]},
+  {"name": "microphone-hover", "actions": ["hover:on"]},
+  {"name": "microphone-unhover", "actions": ["hover:off"]},
+  {"name": "recording", "actions": ["privacy:rec"]},
+  {"name": "both", "actions": ["privacy:both"]},
+  {"name": "both-charging", "actions": ["power:charging"]},
+  {"name": "both-media", "actions": ["live:media"]},
+  {"name": "both-media-hover", "actions": ["hover:on"]},
+  {"name": "both-media-unhover", "actions": ["hover:off"]},
+  {"name": "media-off", "actions": ["live:none", "power:none"]},
+  {"name": "pill-open-both", "actions": ["open"]},
+  {"name": "pill-mic-only", "actions": ["privacy:mic"]},
+  {"name": "pill-rec-only", "actions": ["privacy:rec"]},
+  {"name": "pill-closed", "actions": ["close"]},
+  {"name": "no-motion", "actions": ["privacy:both", "pref:animationsEnabled=false"]},
+  {"name": "motion-back", "actions": ["pref:animationsEnabled=true"]},
+  {"name": "none", "actions": ["privacy:none"]}
+]

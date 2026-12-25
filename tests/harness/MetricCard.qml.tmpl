@@ -1,0 +1,48 @@
+import QtQuick
+import "project/components/popup/dashboard"
+import "project/components/theme"
+
+// R75: the real MetricCard with one and with two series, both reaching their peak.
+Item {
+    id: root
+    signal finished()
+    width: 460; height: 400
+
+    QtObject {
+        id: s
+        property string fontFamily: "Inter"
+        property bool isDarkAppearance: true
+        property real cornerSmoothness: 0
+        property color dashboardAccent: "#4c8dff"
+        property int dashboardPopupLabelFontSize: 11
+        property int dashboardPopupValueFontSize: 11
+        property var islandColors: ({ common: { text: "white", secondaryText: "#b0b0b0", surfaceContainerHigh: "#24262b" } })
+    }
+
+    Column {
+        MetricCard {
+            id: one
+            width: 210; height: @HEIGHT@
+            settings: s; label: "CPU usage"; value: "34%"; detail: "58 °C"
+            history: [10, 100, 30]
+        }
+        MetricCard {
+            id: two
+            width: 210; height: @HEIGHT@
+            settings: s; label: "Network"; value: "↓ 1.3 MB/s"; detail: "↑ 80.1 KB/s"
+            history: [10, 100, 30]; history2: [100, 10, 60]; maxValue: 0; legendDots: true
+        }
+    }
+
+    Timer {
+        running: true
+        interval: 200
+        onTriggered: {
+            for (const c of [["one-series", one], ["two-series", two]])
+                console.log("RESULT " + JSON.stringify({ name: c[0], height: c[1].height,
+                    textBottom: c[1].textItem.y + c[1].textItem.height,
+                    chartTop: c[1].chartItem.y, chartHeight: c[1].chartItem.height }))
+            root.finished()
+        }
+    }
+}

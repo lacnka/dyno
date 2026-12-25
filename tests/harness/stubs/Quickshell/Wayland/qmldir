@@ -1,0 +1,8 @@
+module Quickshell.Wayland
+WlSessionLock WlSessionLock.qml
+WlSessionLockSurface WlSessionLockSurface.qml
+ScreencopyView ScreencopyView.qml
+WlrLayer WlrLayer.qml
+WlrKeyboardFocus WlrKeyboardFocus.qml
+IdleMonitor IdleMonitor.qml
+singleton IdleMonitors IdleMonitors.qml

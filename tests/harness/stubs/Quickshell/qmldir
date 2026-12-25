@@ -1,0 +1,14 @@
+module Quickshell
+singleton Quickshell Quickshell.qml
+SystemClock SystemClock.qml
+singleton DesktopEntries DesktopEntries.qml
+ScriptModel ScriptModel.qml
+PanelWindow PanelWindow.qml
+FloatingWindow FloatingWindow.qml
+Region Region.qml
+Intersection Intersection.qml
+ExclusionMode ExclusionMode.qml
+internal PanelAnchors PanelAnchors.qml
+internal PanelMargins PanelMargins.qml
+internal PanelSurfaceFormat PanelSurfaceFormat.qml
+QsMenuOpener QsMenuOpener.qml

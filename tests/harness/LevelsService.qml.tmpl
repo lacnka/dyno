@@ -1,0 +1,252 @@
+import QtQuick
+import Quickshell.Io
+import "project/components/services"
+
+// Drives the REAL SystemLevelsManager (volume, built-in panel and DDC/CI
+// external monitors) against the fake system in stubs/Quickshell/Io.
+Item {
+    id: stage
+    signal finished()
+
+    Component { id: managerComponent; SystemLevelsManager {} }
+
+    property var mgr: null
+
+    function count(prefix) {
+        return FakeSystem.log.filter(l => l.indexOf(prefix) === 0).length
+    }
+
+    function makeManager(props) {
+        if (mgr)
+            mgr.destroy()
+        FakeSystem.log = []
+        FakeSystem.longRunning = []
+        mgr = managerComponent.createObject(stage, props || {})
+    }
+
+    function snap(label) {
+        console.log("RESULT " + JSON.stringify({
+            label: label,
+            available: mgr.brightnessAvailable,
+            internal: mgr.internalBrightnessAvailable,
+            externals: mgr.externalDisplays.length,
+            brightness: mgr.brightness,
+            volume: mgr.volume,
+            panel: FakeSystem.internalPercent,
+            monitor6: FakeSystem.ddcDisplay(6) ? FakeSystem.ddcDisplay(6).value : -1,
+            monitor9: FakeSystem.ddcDisplay(9) ? FakeSystem.ddcDisplay(9).value : -1,
+            panelSets: count("brightnessctl --class=backlight set"),
+            ddcSets: FakeSystem.log.filter(l => l.indexOf("setvcp") >= 0).length,
+            volumeSets: count("wpctl set-volume"),
+            wpctlVolume: Math.round(FakeSystem.wpctlVolume * 100),
+            volumeReads: count("wpctl get-volume"),
+            brightnessReads: count("brightnessctl --class=backlight -m"),
+            pactlStarts: count("pactl subscribe"),
+            pactlRunning: FakeSystem.pactlProcs().length,
+            pactlLive: mgr.pactlLive,
+            pactlAbandoned: mgr.volumeEvents.abandoned,
+            backlightLive: mgr.backlightLive,
+            udevRunning: FakeSystem.udevProcs().length,
+            detects: count("ddcutil detect"),
+            levelReads: FakeSystem.log.filter(l => l.indexOf("getvcp") >= 0).length,
+            screen: mgr.brightnessScreen,
+            levels: mgr.screenLevels.map(s => s.id + "=" + s.level).join(" "),
+            unreachable: mgr.unreachableScreens.map(s => s.output + ": " + s.reason).join(" | "),
+            volumeAvailable: mgr.volumeAvailable,
+            volumeProblem: mgr.volumeProblem
+        }))
+    }
+
+    property var steps: [
+        { name: "laptop-with-monitor-discovered", run: () => {
+            FakeSystem.ddcDisplays = [{ bus: 6, max: 100, value: 40 }, { bus: 9, max: 255, value: 128 }]
+            makeManager() } },
+        { name: "one-slider-sets-every-screen", run: () => mgr.setBrightness(70) },
+        // Two drags while a set is still running: only the newest value is applied afterwards.
+        { name: "burst-held", run: () => {
+            FakeSystem.holdSets = true
+            mgr.setBrightness(10); mgr.setBrightness(20); mgr.setBrightness(30) } },
+        { name: "burst-released", run: () => { FakeSystem.holdSets = false; FakeSystem.release() } },
+        { name: "below-minimum-is-clamped", run: () => mgr.setBrightness(0) },
+        { name: "volume-burst-held", run: () => {
+            FakeSystem.holdSets = true
+            mgr.setVolume(10); mgr.setVolume(20); mgr.setVolume(60) } },
+        { name: "volume-burst-released", run: () => { FakeSystem.holdSets = false; FakeSystem.release() } },
+
+        { name: "desktop-monitors-only", run: () => {
+            FakeSystem.hasInternalPanel = false
+            FakeSystem.ddcDisplays = [{ bus: 6, max: 100, value: 35 }]
+            makeManager() } },
+        { name: "desktop-set", run: () => mgr.setBrightness(80) },
+
+        { name: "laptop-without-ddcutil", run: () => {
+            FakeSystem.hasInternalPanel = true
+            FakeSystem.ddcDisplays = []
+            makeManager() } },
+        { name: "laptop-set", run: () => mgr.setBrightness(65) },
+
+        { name: "nothing-controllable", run: () => {
+            FakeSystem.hasInternalPanel = false
+            FakeSystem.ddcDisplays = []
+            makeManager() } },
+        { name: "nothing-set-refused", run: () => { console.log("REFUSED " + mgr.setBrightness(50)) } },
+
+        // ---- P1: events instead of a 2 s poll -------------------------------
+        { name: "events-start", run: () => {
+            FakeSystem.hasInternalPanel = true
+            makeManager({ monitoring: true, pollInterval: 40, backoffScale: 0.01 }) } },
+        // Volume is not polled while pactl delivers events; brightness is.
+        { name: "events-quiet", run: () => {} },
+        { name: "stream-event-ignored", run: () => {
+            FakeSystem.wpctlVolume = 0.3
+            FakeSystem.emitPactl("Event 'change' on sink-input #9") } },
+        { name: "sink-burst-reads-once", run: () => {
+            for (let i = 0; i < 4; ++i)
+                FakeSystem.emitPactl("Event 'change' on sink #5") } },
+        { name: "pactl-dies-and-restarts", run: () => FakeSystem.killPactl() },
+        { name: "monitoring-off-stops-events", run: () => { mgr.monitoring = false } },
+        { name: "monitoring-off-quiet", run: () => {} },
+
+        { name: "pactl-missing", run: () => {
+            FakeSystem.pactlBroken = true
+            makeManager({ monitoring: true, pollInterval: 40, backoffScale: 0.01 }) } },
+        { name: "pactl-missing-polls-volume", run: () => {} },
+
+        // ---- R53: backlight events instead of a brightness poll -----------
+        { name: "backlight-events-start", run: () => {
+            FakeSystem.pactlBroken = false
+            FakeSystem.hasInternalPanel = true
+            FakeSystem.udevAvailable = true
+            makeManager({ monitoring: true, pollInterval: 40, backoffScale: 0.01 }) } },
+        { name: "backlight-events-quiet", run: () => {} },
+        { name: "backlight-change-reads-once", run: () => {
+            FakeSystem.internalPercent = 42
+            for (let i = 0; i < 3; ++i)
+                FakeSystem.emitBacklight("KERNEL[100.5] change   /devices/x/intel_backlight (backlight)") } },
+        { name: "backlight-events-off", run: () => { mgr.monitoring = false } },
+
+        { name: "no-backlight-start", run: () => {
+            FakeSystem.udevAvailable = false
+            FakeSystem.pactlBroken = false
+            FakeSystem.hasInternalPanel = false
+            makeManager({ monitoring: true, pollInterval: 40, backoffScale: 0.01 }) } },
+        { name: "no-backlight-not-polled", run: () => {} },
+
+        // ---- R37: no output device (or PipeWire not up yet) -------------------
+        { name: "volume-unreadable", run: () => {
+            FakeSystem.hasInternalPanel = false
+            FakeSystem.wpctlError = "Translate ID error: '@DEFAULT_AUDIO_SINK@' is not a valid ID"
+            makeManager({ monitoring: true, pollInterval: 40, backoffScale: 0.01 }) } },
+        { name: "volume-unreadable-retried", run: () => {
+            console.log("REFUSED " + mgr.setVolume(30)) } },
+        { name: "volume-readable-again", run: () => { FakeSystem.wpctlVolume = 0.55; FakeSystem.wpctlError = "" } },
+        { name: "volume-readable-not-polled", run: () => {} },
+        { name: "volume-unreadable-closed", run: () => {
+            FakeSystem.wpctlError = "PipeWire is not running"
+            makeManager({ monitoring: false, pollInterval: 40, backoffScale: 0.01 }) } },
+        { name: "volume-unreadable-closed-quiet", run: () => {} },
+
+        // ---- R75: the levels are watched all the time for the Island; a monitor connected later was never found
+        { name: "one-screen", run: () => {
+            FakeSystem.wpctlError = ""
+            FakeSystem.ddcDisplays = []
+            makeManager({ monitoring: true, screens: ["eDP-1"], pollInterval: 4000, backoffScale: 0.02 }) } },
+        { name: "monitor-connected", run: () => {
+            FakeSystem.ddcDisplays = [{ bus: 6, max: 100, value: 40 }]
+            mgr.screens = ["eDP-1", "DP-1"] } },
+        { name: "shown-again-at-once", run: () => { FakeSystem.ddcDisplays = []; mgr.shown = true } },
+        { name: "shown-a-minute-later", run: () => { mgr.shown = false; mgr.lastDdcDetect = Date.now() - 61000; mgr.shown = true } },
+        // pactl that kept stopping gets another chance when the levels are shown, also while they are always watched.
+        { name: "pactl-broken-at-login", run: () => { FakeSystem.pactlBroken = true; makeManager({ monitoring: true, pollInterval: 4000, backoffScale: 0.01 }) } },
+        { name: "pactl-works-again", run: () => { FakeSystem.pactlBroken = false; mgr.shown = true } },
+
+        // ---- R78: the brightness keys and each screen by itself ---------------
+        { name: "keys-start", run: () => {
+            FakeSystem.hasInternalPanel = true
+            FakeSystem.internalPercent = 50
+            FakeSystem.ddcDisplays = [{ bus: 6, max: 100, value: 40, output: "DP-1" }, { bus: 9, max: 255, value: 128, output: "HDMI-A-1" }]
+            makeManager({ screens: ["eDP-1", "DP-1", "HDMI-A-1"], backoffScale: 0.02 }) } },
+        { name: "key-moves-every-screen", run: () => mgr.stepBrightness(5) },
+        { name: "one-screen-alone", run: () => mgr.setScreenBrightness("6", 98) },
+        { name: "key-stops-at-the-end", run: () => mgr.stepBrightness(5) },
+        { name: "unknown-screen-refused", run: () => console.log("REFUSED " + mgr.setScreenBrightness("77", 10)) },
+        // A held key: the monitor gets the newest level only.
+        { name: "held-key", run: () => {
+            FakeSystem.holdSets = true
+            for (let i = 0; i < 6; ++i) mgr.stepBrightness(-5) } },
+        { name: "held-key-released", run: () => { FakeSystem.holdSets = false; FakeSystem.release() } },
+        // Another program dimmed it, and nothing watches (monitoring is off).
+        { name: "key-after-another-program", run: () => { FakeSystem.internalPercent = 20; mgr.stepBrightness(5) } },
+        { name: "key-back", run: () => { FakeSystem.internalPercent = 65; mgr.stepBrightness(-5); mgr.stepBrightness(-5) } },
+
+        // The laptop's own screen is off (or broken): the monitor leads, and its level is where a key starts.
+        { name: "panel-off", run: () => {
+            FakeSystem.internalPercent = 5
+            FakeSystem.ddcDisplays = [{ bus: 6, max: 100, value: 80, output: "DP-1" }]
+            makeManager({ screens: ["DP-1"], backoffScale: 0.02 }) } },
+        { name: "panel-off-key", run: () => mgr.stepBrightness(-5) },
+
+        // A key before the monitor was found.
+        { name: "key-while-looking", run: () => {
+            FakeSystem.ddcDisplays = [{ bus: 6, max: 100, value: 40, output: "DP-1" }]
+            FakeSystem.internalPercent = 50
+            makeManager({ screens: ["DP-1"], backoffScale: 0.02 })
+            mgr.stepBrightness(5); mgr.stepBrightness(5) } },
+        { name: "slider-while-looking", run: () => {
+            makeManager({ screens: ["DP-1"], backoffScale: 0.02 })
+            mgr.setBrightness(30); mgr.stepBrightness(5) } },
+
+        // ddcutil is asked once for the screens that are there.
+        { name: "only-the-built-in-screen", run: () => makeManager({ monitoring: true, screens: ["eDP-1"], backoffScale: 0.02 }) },
+        { name: "asked-once", run: () => {
+            makeManager({ screens: ["eDP-1", "DP-1"], backoffScale: 0.02 })
+            mgr.monitoring = true } },
+        { name: "own-screen-goes-off", run: () => { mgr.screens = ["DP-1"] } },
+        { name: "same-screens-again", run: () => { mgr.screens = ["DP-1"].concat([]); mgr.shown = true } },
+        { name: "a-minute-later-only-the-level", run: () => {
+            FakeSystem.ddcDisplay(6).value = 65
+            mgr.shown = false; mgr.lastDdcDetect = Date.now() - 61000; mgr.shown = true } },
+        { name: "unplugged", run: () => { mgr.screens = ["eDP-1"] } },
+        { name: "plugged-in-again", run: () => { mgr.screens = ["eDP-1", "DP-1"] } },
+        // It has another bus after a wake-up: the set fails, and it is looked for again.
+        { name: "another-bus", run: () => {
+            FakeSystem.ddcDisplays = [{ bus: 8, max: 100, value: 65, output: "DP-1" }]
+            mgr.lastDdcDetect = Date.now() - 61000
+            mgr.stepBrightness(5) } },
+
+        // Why a monitor cannot be set.
+        { name: "silent-monitor", run: () => {
+            FakeSystem.ddcDisplays = [{ bus: 6, max: 100, value: 40, output: "DP-1" }]
+            FakeSystem.ddcSilent = [{ bus: 7, output: "HDMI-A-1" }]
+            makeManager({ screens: ["DP-1", "HDMI-A-1"], backoffScale: 0.02 }) } },
+        { name: "monitor-without-brightness", run: () => {
+            FakeSystem.ddcSilent = []
+            FakeSystem.ddcDisplays = [{ bus: 6, max: 100, output: "DP-1" }]
+            makeManager({ screens: ["DP-1"], backoffScale: 0.02 }) } },
+        { name: "module-not-loaded", run: () => {
+            FakeSystem.ddcError = "No /dev/i2c devices exist.\nddcutil requires module i2c-dev."
+            makeManager({ screens: ["DP-1"], backoffScale: 0.02 }) } },
+        { name: "ddcutil-missing", run: () => {
+            FakeSystem.ddcError = ""
+            FakeSystem.missingPrograms = ["ddcutil"]
+            makeManager({ screens: ["DP-1"], backoffScale: 0.02 }) } }
+    ]
+
+    property int index: -1
+
+    Timer {
+        id: pump
+        interval: 200
+        repeat: false
+        onTriggered: { stage.snap(stage.steps[stage.index].name); stage.next() }
+    }
+
+    function next() {
+        index++
+        if (index >= steps.length) { console.log("HARNESS_DONE"); finished(); return }
+        steps[index].run()
+        pump.restart()
+    }
+
+    Component.onCompleted: { FakeSystem.reset(); Qt.callLater(next) }
+}

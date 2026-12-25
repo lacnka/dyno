@@ -1,0 +1,230 @@
+import QtQuick
+import Quickshell
+import Quickshell.Io
+import "project"
+import "project/components"
+import "project/components/theme"
+import "project/components/services"
+import "project/components/settings/pages"
+
+// Drives the REAL Settings > Keyboard page and the REAL KeybindingsManager
+// with real mouse clicks and key presses (qt_runner forwards them), against the
+// fake Hyprland in stubs/Quickshell/Io.
+Item {
+    id: stage
+    width: 700
+    height: 2600
+    signal finished()
+    signal clickRequested(real x, real y)
+    signal keyRequested(int key, int modifiers)
+    signal typeRequested(string text)
+
+    readonly property int metaMod: 0x10000000
+    readonly property int shiftMod: 0x02000000
+
+    QtObject {
+        id: prefs
+PREFS_PROPS
+    }
+
+    ColorManager {
+        id: palette
+        themeId: appSettings.accentThemeId
+        appearanceMode: appSettings.appearanceMode
+    }
+
+    IslandSettings {
+        id: appSettings
+        preferences: prefs
+        colorManager: palette
+    }
+
+    KeybindingsManager {
+        id: mgr
+        bindingsText: "{}"
+        configDirectory: "/cfg"
+        shellQmlPath: "/cfg/quickshell/dynoshell/shell.qml"
+        configHome: "/cfg"
+        commandTimeoutMs: 2000
+        ready: true
+        onBindingsEdited: text => mgr.bindingsText = text
+    }
+
+    KeybindingsPage {
+        id: page
+        settings: appSettings
+        keybindingsManager: mgr
+        configDirectory: "/cfg"
+    }
+
+    function rowOf(id) {
+        for (const rows of [page.rows, page.terminalRows, page.appRowsShown, page.keyRows])
+            for (let i = 0; i < rows.count; ++i)
+                if (rows.itemAt(i).modelData.id === id)
+                    return rows.itemAt(i)
+        return null
+    }
+
+    readonly property string firefox: "run:Firefox:firefox --new-window"
+
+    function clickItem(item) {
+        const p = item.mapToItem(stage, item.width / 2, item.height / 2)
+        clickRequested(p.x, p.y)
+    }
+
+    function focusField(id) { clickItem(rowOf(id).fieldInput) }
+
+    function findNamed(name) {
+        const found = []
+        function walk(o) {
+            if (!o) return
+            if (o.objectName === name) found.push(o)
+            for (let i = 0; i < o.children.length; ++i) walk(o.children[i])
+        }
+        walk(page)
+        return found.length ? found[0] : null
+    }
+
+    function findRetry() { return findNamed("retryButton") }
+
+    // What a row says under its field (R75: it was at the top of the page).
+    function notice(test) {
+        for (const rows of [page.rows, page.terminalRows, page.appRowsShown, page.keyRows])
+            for (let i = 0; i < rows.count; ++i) {
+                const found = Array.from(rows.itemAt(i).children).find(c => c.objectName === "rowNotice" && c.visible && test(c))
+                if (found)
+                    return { id: rows.itemAt(i).modelData.id, text: found.text, inside: found.y + found.height <= rows.itemAt(i).height }
+            }
+        return null
+    }
+    property var firstRow: null
+
+    function snap(label) {
+        const fields = {}
+        for (let i = 0; i < page.rows.count; ++i) {
+            const row = page.rows.itemAt(i)
+            fields[row.modelData.id] = row.fieldInput.text
+        }
+        const more = {}
+        for (const rows of [page.terminalRows, page.appRowsShown, page.keyRows])
+            for (let i = 0; i < rows.count; ++i)
+                more[rows.itemAt(i).modelData.id] = [rows.itemAt(i).fieldInput.text, rows.itemAt(i).fieldInput.activeFocus, rows.itemAt(i).note]
+        const retry = findRetry()
+        console.log("RESULT " + JSON.stringify({
+            label: label,
+            fields: fields,
+            more: more,
+            binds: FakeSystem.hyprBinds,
+            pickerShown: findNamed("appPicker").visible,
+            pickerRows: findNamed("appPicker").shown.map(a => a.name),
+            stored: mgr.bindings,
+            status: mgr.status,
+            isError: mgr.statusIsError,
+            retryVisible: retry ? retry.visible : false,
+            focusedId: (function () {
+                for (let i = 0; i < page.rows.count; ++i)
+                    if (page.rows.itemAt(i).fieldInput.activeFocus) return page.rows.itemAt(i).modelData.id
+                return ""
+            })(),
+            hyprBinds: Object.keys(FakeSystem.hyprBinds).length,
+            submap: FakeSystem.hyprSubmap,
+            pending: mgr.pending,
+            conflictVisible: notice(n => n.asked) !== null,
+            hintVisible: notice(n => n.listening) !== null,
+            hint: (notice(n => n.listening) || { text: "" }).text,
+            said: notice(n => true),
+            listeningAt: notice(n => n.listening),
+            sameRow: stage.firstRow !== null && rowOf(stage.firefox) === stage.firstRow
+        }))
+    }
+
+    // keys: Qt key codes
+    readonly property int keyReturn: 0x01000004
+    readonly property int keyEscape: 0x01000000
+
+    property var steps: [
+        { name: "starts-empty", run: () => {} },
+        // Typed text is normalised and stored with Enter.
+        { name: "typed-shortcut", run: () => { focusField("dnd"); typeRequested("super+n"); keyRequested(keyReturn, 0) } },
+        // A captured combination is stored and ends the capture.
+        { name: "captured-shortcut", run: () => { focusField("caffeine"); keyRequested(0x4d, metaMod) } },
+        // Clear / Clear all / Use suggested must change the fields (the old page left stale text).
+        { name: "clear-button-empties-the-field", run: () => clickItem(rowOf("caffeine").clearItem) },
+        { name: "captured-again", run: () => { focusField("caffeine"); keyRequested(0x4d, metaMod) } },
+        { name: "clear-all-empties-every-field", run: () => mgr.clearAll() },
+        { name: "use-suggested-fills-the-fields", run: () => mgr.useSuggested() },
+        // Refusals: the field goes back to what is stored; the reason is in the status line.
+        // A clash asks; the field goes back to what is stored until the person answers.
+        { name: "clash-capture-asks", run: () => { focusField("spotlight"); keyRequested(0x43, metaMod) } },
+        { name: "use-it-anyway-moves-the-key", run: () => clickItem(findNamed("useAnywayButton")) },
+        // While a field listens, Hyprland's shortcuts are paused (capture submap).
+        { name: "listening-pauses-hyprland", run: () => {
+            FakeSystem.hyprUserBinds = [{ modmask: 64, key: "q", submap: "", dispatcher: "killactive", arg: "" }]
+            focusField("weather") } },
+        { name: "user-bind-asks", run: () => { keyRequested(0x51, metaMod) } },
+        { name: "cancel-keeps-the-old-shortcut", run: () => clickItem(findNamed("cancelConflictButton")) },
+        // Escape in Hyprland (a bind of the capture submap) makes the field stop listening.
+        { name: "hyprland-escape-stops-listening", run: () => { focusField("weather") } },
+        { name: "hyprland-escape-stopped", run: () => { FakeSystem.setSubmap("") } },
+        // Shift+A is typing (a capital letter), not a capture: the field keeps focus and shows it.
+        { name: "capital-letter-is-typing", run: () => { focusField("calendar"); keyRequested(0x41, shiftMod) } },
+        { name: "capital-letter-cancelled", run: () => { keyRequested(keyEscape, 0) } },
+        { name: "shift-only-is-refused", run: () => { focusField("calendar"); typeRequested("shift+a"); keyRequested(keyReturn, 0) } },
+        { name: "shifted-digit-is-captured", run: () => { focusField("calendar"); keyRequested(0x21, metaMod | shiftMod) } },
+        { name: "escape-cancels-typing", run: () => { focusField("weather"); typeRequested("super+"); keyRequested(keyEscape, 0) } },
+        { name: "invalid-text-reverts", run: () => { focusField("weather"); typeRequested("nonsense"); keyRequested(keyReturn, 0) } },
+        // A focused field that was not typed in still follows the stored value.
+        { name: "focused-field-follows-clear", run: () => { focusField("calendar") } },
+        { name: "focused-field-cleared", run: () => { mgr.setBinding("calendar", "") } },
+        // A rejected change shows Try again; pressing it recovers.
+        { name: "failure-shows-try-again", run: () => { FakeSystem.hyprReply = "error: boom"; mgr.setBinding("power", "SUPER+P") } },
+        { name: "try-again-recovers", run: () => { FakeSystem.hyprReply = "ok"; clickItem(findRetry()) } },
+        // Apps, the terminal and the media keys (1.4.0).
+        { name: "add-an-app-opens-the-picker", run: () => {
+            DesktopEntries.applications = { values: [
+                { id: "firefox", name: "Firefox", icon: "", command: ["firefox", "--new-window"], runInTerminal: false },
+                { id: "htop", name: "htop", icon: "", command: ["htop"], runInTerminal: true },
+                { id: "hidden", name: "Hidden", icon: "", command: ["x"], noDisplay: true },
+                { id: "fire", name: "Bonfire", icon: "", command: ["bonfire"] }] }
+            clickItem(findNamed("addAppButton")) } },
+        { name: "picker-finds-by-name", run: () => { typeRequested("fire") } },
+        { name: "picked-app-listens", run: () => { keyRequested(keyReturn, 0) } },
+        { name: "app-gets-its-keys", run: () => { keyRequested(0x42, metaMod) } },
+        { name: "app-keys-clash-asks", run: () => { mgr.setBinding("weather", "SUPER+B") } },
+        { name: "a-second-app-is-added", run: () => {
+            mgr.cancelPending()
+            stage.firstRow = rowOf(stage.firefox)
+            const picker = findNamed("appPicker"); picker.visible = true
+            picker.command.text = "/opt/second"; picker.typed() } },
+        { name: "changing-one-app-leaves-the-other", run: () => { keyRequested(keyEscape, 0); mgr.setBinding(stage.firefox, "SUPER+G") } },
+        { name: "second-app-is-removed", run: () => { clickItem(rowOf("run:second:/opt/second").clearItem) } },
+        { name: "app-is-removed", run: () => { mgr.cancelPending(); clickItem(rowOf(stage.firefox).clearItem) } },
+        { name: "typed-command-is-added", run: () => {
+            const picker = findNamed("appPicker"); picker.visible = true
+            picker.command.text = "/opt/tool --go"; picker.typed() } },
+        { name: "never-mind", run: () => { clickItem(rowOf("run:tool:/opt/tool --go").clearItem) } },
+        { name: "a-media-key-needs-no-modifier", run: () => { mgr.setBinding("volume-up", ""); focusField("volume-up"); keyRequested(0x01000072, 0) } },
+        { name: "print-needs-no-modifier", run: () => { focusField("screenshot"); keyRequested(0x01000009, 0) } },
+        { name: "terminal-is-bound", run: () => { mgr.setBinding("terminal", "SUPER+Return") } },
+        { name: "another-terminal", run: () => { mgr.terminal = "foot" } },
+        { name: "missing-program-is-said", run: () => { page.capabilities = ({ isMissing: name => name === "playerctl" }) } }
+    ]
+
+    property int index: -1
+
+    Timer {
+        id: pump
+        interval: 350
+        repeat: false
+        onTriggered: { stage.snap(stage.steps[stage.index].name); stage.next() }
+    }
+
+    function next() {
+        index++
+        if (index >= steps.length) { console.log("HARNESS_DONE"); finished(); return }
+        steps[index].run()
+        pump.start()
+    }
+
+    Component.onCompleted: { FakeSystem.reset(); Qt.callLater(next) }
+}

@@ -1,0 +1,218 @@
+import QtQuick
+import Quickshell.Io
+import Quickshell.Services.Pam
+import Quickshell
+import "project/components/data/IpcRoutes.js" as IpcRoutes
+
+// Starts the REAL shell.qml against the stand-ins and, for every popup,
+// clicks every control on screen with a real mouse click through the window
+// (R56: the Calendar's + button closed the Calendar). Prints one TOUR line
+// per click: which control, and whether the popup stayed open. Any Qt
+// warning fails popup_click_tour_test.py.
+Item {
+    id: stage
+
+    signal finished()
+
+    property var shell: null
+    readonly property var popupNames: ["spotlight", "calendar", "weather", "power", "input", "control-centre", "dashboard"]
+
+    function ipc(target) { return FakeSystem.ipc[target] }
+
+    function lists(o) {
+        return [o.data, o.children, o.resources, o.contentItem ? [o.contentItem] : null]
+    }
+
+    function findWith(root, test) {
+        const seen = []
+        function walk(o) {
+            if (!o || seen.indexOf(o) >= 0) return null
+            seen.push(o)
+            if (test(o)) return o
+            for (const list of lists(o)) {
+                if (!list) continue
+                for (let i = 0; i < list.length; i++) { const f = walk(list[i]); if (f) return f }
+            }
+            return null
+        }
+        return walk(root)
+    }
+
+    // The viewport of the open popup.
+    function openViewport() {
+        return findWith(shell, o => o.surfaceItem !== undefined && o.innerWidth !== undefined
+                         && o.popup && o.popup.open === true && o.visible === true)
+    }
+
+    function shown(item) {
+        let opacity = 1
+        for (let p = item; p; p = p.parent) {
+            if (p.visible === false) return false
+            opacity *= p.opacity === undefined ? 1 : p.opacity
+        }
+        return opacity > 0.05 && item.width > 1 && item.height > 1
+    }
+
+    function isClickTarget(o) {
+        if (!o || o.width === undefined || !o.enabled) return false
+        if (String(o).indexOf("QQuickMouseArea") === 0) return true
+        const data = o.data || []
+        for (let i = 0; i < data.length; i++) {
+            const d = data[i]
+            if (String(d).indexOf("QQuickTapHandler") === 0 && d.enabled !== false) return true
+        }
+        return false
+    }
+
+    // What a person would call the control: its objectName, its text, else its icon's file
+    // name, else its type and place.
+    function labelOf(item) {
+        if (item.objectName !== "") return item.objectName
+        const t = findWith(item, o => typeof o.text === "string" && o.text.trim() !== "" && String(o).indexOf("QQuickText") === 0)
+        if (t) return t.text.trim().split("\n")[0].slice(0, 40)
+        const image = findWith(item, o => o.source !== undefined && String(o.source) !== "")
+        if (image) return String(image.source).split("/").pop()
+        const c = item.mapToItem(null, item.width / 2, item.height / 2)
+        return String(item).split("(")[0] + "@" + Math.round(c.x) + "," + Math.round(c.y) + " " + Math.round(item.width) + "x" + Math.round(item.height)
+    }
+
+    // Every click target of the open popup whose middle is on screen inside it.
+    function targets(viewport) {
+        const out = []
+        const seen = []
+        const box = viewport.mapToItem(null, 0, 0)
+        function inside(item) {
+            const c = item.mapToItem(null, item.width / 2, item.height / 2)
+            return c.x > box.x + 1 && c.x < box.x + viewport.width - 1
+                && c.y > box.y + 1 && c.y < box.y + viewport.height - 1
+        }
+        function walk(o) {
+            if (!o || seen.indexOf(o) >= 0) return
+            seen.push(o)
+            if (o.visible === false) return
+            if (isClickTarget(o) && shown(o) && inside(o)) out.push(o)
+            for (const list of lists(o)) {
+                if (!list) continue
+                for (let i = 0; i < list.length; i++) walk(list[i])
+            }
+        }
+        walk(viewport)
+        return out
+    }
+
+    function click(item) {
+        const p = item.mapToItem(null, item.width / 2, item.height / 2)
+        HarnessCompositor.click(item.Window.window, p.x, p.y)
+    }
+
+    // ---- the tour ------------------------------------------------------------
+
+    property int popupIndex: -1
+    property string popupName: ""
+    property var queue: []
+    // Every control clicked in this popup (a control is clicked once).
+    property var done: []
+    property int clicked: 0
+    // Enough for every view of a popup; a loop that keeps adding stops here.
+    readonly property int maxClicks: 80
+    property string phase: "open"
+    property string lastLabel: ""
+
+    function report(record) { console.log("TOUR " + JSON.stringify(record)) }
+
+    function restore() {
+        // Whatever a click opened elsewhere goes away before the next one.
+        if (shell.settingsWindowOpen) shell.settingsWindowOpen = false
+        if (ipc("lock").isLocked()) {
+            const lock = FakeSystem.sessionLocks[FakeSystem.sessionLocks.length - 1]
+            const field = lock.surfaces[0].content.passwordField
+            field.inputItem.text = "correct horse"
+            field.submit()
+            return true
+        }
+        return false
+    }
+
+    Timer {
+        id: tick
+        interval: 450
+        onTriggered: stage.step()
+    }
+
+    function nextPopup() {
+        popupIndex++
+        if (popupIndex >= popupNames.length) {
+            console.log("TOUR_DONE")
+            console.log("HARNESS_DONE")
+            shell.destroy()
+            finished()
+            return
+        }
+        popupName = popupNames[popupIndex]
+        clicked = 0
+        queue = []
+        done = []
+        phase = "open"
+        ipc("island").close()
+        tick.interval = 700
+        tick.start()
+    }
+
+    function step() {
+        const id = IpcRoutes.resolvePopup(popupName)
+        if (phase === "open") {
+            if (restore()) { tick.interval = 2500; tick.start(); return }
+            ipc("island").toggle(popupName)
+            phase = queue.length === 0 && clicked === 0 ? "collect" : "click"
+            tick.interval = 1000
+            tick.start()
+            return
+        }
+        if (shell.activePopup !== id) {
+            report({ popup: popupName, control: lastLabel, stayedOpen: false, now: shell.activePopup })
+            phase = "open"
+            if (queue.length === 0) { report({ popup: popupName, clicked: clicked }); nextPopup(); return }
+            tick.interval = 600
+            tick.start()
+            return
+        }
+        if (phase === "collect")
+            phase = "click"
+        else if (lastLabel !== "")
+            report({ popup: popupName, control: lastLabel, stayedOpen: true })
+        lastLabel = ""
+
+        // New views (a list, a form, a page) bring new controls: look again
+        // after every click.
+        const viewport = openViewport()
+        if (viewport) {
+            const fresh = targets(viewport).filter(t => done.indexOf(t) < 0 && queue.indexOf(t) < 0)
+            queue = fresh.concat(queue)
+        }
+        while (queue.length > 0 && clicked < maxClicks) {
+            const item = queue.shift()
+            if (!item || done.indexOf(item) >= 0 || !openViewport() || !shown(item)) continue
+            done.push(item)
+            lastLabel = labelOf(item) + " #" + (++clicked)
+            click(item)
+            tick.interval = 450
+            tick.start()
+            return
+        }
+        report({ popup: popupName, clicked: clicked })
+        nextPopup()
+    }
+
+    Component.onCompleted: {
+        FakeSystem.reset()
+        FakePam.reset()
+        FakeSystem.passwdLine = "alex:x:1000:1000:Alex Morgan,,,:/home/alex:/bin/bash"
+        const component = Qt.createComponent("project/shell.qml")
+        if (component.status !== Component.Ready) {
+            console.warn("shell.qml did not compile: " + component.errorString())
+            return
+        }
+        shell = component.createObject(null)
+        Qt.callLater(() => { tick.interval = 2500; popupIndex = -1; nextPopup() })
+    }
+}

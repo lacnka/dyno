@@ -1,0 +1,144 @@
+import QtQuick
+import Quickshell.Io
+import "project/components/services"
+
+// Drives the REAL QuickToggleManager (DND schedule, Caffeine auto-stop, stopping a recording)
+// against the fake system in stubs/Quickshell/Io.
+Item {
+    id: stage
+    signal finished()
+
+    function hhmm(offsetMinutes) {
+        const d = new Date(Date.now() + offsetMinutes * 60000)
+        return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0")
+    }
+
+    QtObject {
+        id: fakeSettings
+        property bool dndScheduleEnabled: false
+        property string dndScheduleStart: "22:00"
+        property string dndScheduleEnd: "07:00"
+        property int caffeineAutoStopMinutes: 0
+    }
+
+    // A recorder that keeps running until signalled and printed where it writes.
+    property int recMark: 0
+    property bool stoppingSeen: false
+    function startRecorder(ignored, mic) {
+        mgr.recordingMicEnabled = !!mic
+        FakeSystem.handler = cmd => cmd[0] === "bash" && String(cmd[2]).indexOf("wf-recorder") >= 0
+            ? { hold: true, out: "/home/me/Videos/ScreenRecordings/recording-20261223-101500.mkv\n" }
+            : cmd[0] === "pactl" && cmd[1] === "get-default-source" ? { out: "alsa_input.mic\n" } : null
+        FakeSystem.ignoredSignals = ignored
+        recMark = FakeSystem.signalLog.length
+        if ("recordingStopGraceMs" in mgr) {      // absent before R69: the test then shows the hang
+            mgr.recordingStopGraceMs = 40
+            mgr.recordingKillGraceMs = 40
+        }
+        if ("recordingMicStopGraceMs" in mgr) {
+            mgr.recordingMicStopGraceMs = 40
+            mgr.recordingMicKillGraceMs = 40
+        }
+        mgr.beginRecording()
+    }
+    function pressStop() {
+        mgr.toggleRecording()
+        stoppingSeen = !!mgr.recordingStopping
+        mgr.toggleRecording()      // a second press while it finishes changes nothing
+    }
+    function lastNotice() {
+        const notices = FakeSystem.log.filter(l => l.indexOf("notify-send") === 0)
+        return notices.length ? notices[notices.length - 1] : ""
+    }
+
+    QuickToggleManager { id: mgr; settings: fakeSettings }
+
+    function toggles() {
+        return FakeSystem.log.filter(l => /^makoctl mode -[ar] do-not-disturb/.test(l)).length
+    }
+
+    function snap(label) {
+        console.log("RESULT " + JSON.stringify({
+            label: label, dndOn: FakeSystem.dndOn, dndEnabled: mgr.dndEnabled, toggles: toggles(),
+            caffeine: mgr.caffeineEnabled, timerRunning: mgr.caffeineAutoStopTimer.running,
+            timerInterval: mgr.caffeineAutoStopTimer.interval, engaged: mgr.scheduleTurnedDndOn,
+            recActive: mgr.recordingActive, recStopping: !!mgr.recordingStopping, stoppingSeen: stoppingSeen,
+            sigs: FakeSystem.signalLog.slice(recMark), notice: lastNotice()
+        }))
+    }
+
+    function tick() { mgr.evaluateDndSchedule() }
+
+    property var steps: [
+        { name: "disabled-does-nothing", run: () => { tick(); tick() } },
+        { name: "window-opens-turns-dnd-on", run: () => {
+            fakeSettings.dndScheduleStart = hhmm(-5); fakeSettings.dndScheduleEnd = hhmm(60)
+            fakeSettings.dndScheduleEnabled = true; tick() } },
+        { name: "settle-after-on", run: () => tick() },
+        { name: "window-closes-turns-dnd-off", run: () => {
+            fakeSettings.dndScheduleStart = hhmm(120); fakeSettings.dndScheduleEnd = hhmm(180); tick() } },
+        { name: "settle-after-off", run: () => tick() },
+        // User already has DND on when the window opens: the schedule must not touch it.
+        { name: "manual-dnd-on", run: () => { FakeSystem.dndOn = true; mgr.refreshDndState() } },
+        { name: "window-opens-with-manual-dnd", run: () => {
+            fakeSettings.dndScheduleStart = hhmm(-5); fakeSettings.dndScheduleEnd = hhmm(60); tick() } },
+        { name: "window-closes-keeps-manual-dnd", run: () => {
+            fakeSettings.dndScheduleStart = hhmm(120); fakeSettings.dndScheduleEnd = hhmm(180); tick() } },
+        { name: "invalid-times-do-nothing", run: () => {
+            FakeSystem.dndOn = false; mgr.refreshDndState()
+            fakeSettings.dndScheduleStart = "soon"; fakeSettings.dndScheduleEnd = "later"; tick() } },
+        { name: "schedule-disabled-again", run: () => { fakeSettings.dndScheduleEnabled = false; tick() } },
+
+        // R75: DynoShell starts again inside the window: what the schedule turned on, it turns off at the end.
+        { name: "restart-in-window", run: () => {
+            fakeSettings.dndScheduleStart = hhmm(-5); fakeSettings.dndScheduleEnd = hhmm(60); fakeSettings.dndScheduleEnabled = true; tick() } },
+        { name: "restart-forgets", run: () => { mgr.scheduleWindowWasActive = false; mgr.scheduleTurnedDndOn = false; mgr.dndEnabled = false; mgr.dndStateChecked = false; tick() } },
+        { name: "restart-knows-again", run: () => tick() },
+        { name: "restart-window-closes", run: () => { fakeSettings.dndScheduleStart = hhmm(120); fakeSettings.dndScheduleEnd = hhmm(180); tick() } },
+        // ... or turned off in the window: it does not leave Do Not Disturb on for ever.
+        { name: "off-in-window-start", run: () => { fakeSettings.dndScheduleStart = hhmm(-5); fakeSettings.dndScheduleEnd = hhmm(60); tick() } },
+        { name: "off-in-window", run: () => { fakeSettings.dndScheduleEnabled = false } },
+        // Mako starts again and forgets its modes.
+        { name: "mako-dnd-on", run: () => mgr.toggleDnd() },
+        { name: "mako-restarted", run: () => { FakeSystem.dndOn = false; mgr.daemonStarted() } },
+        // ... while a question is on its way: the change waits for it.
+        { name: "mako-restarted-busy", run: () => { FakeSystem.dndOn = false; mgr.refreshDndState(); mgr.daemonStarted() } },
+        { name: "mako-dnd-off", run: () => mgr.toggleDnd() },
+
+        { name: "caffeine-no-auto-stop", run: () => { fakeSettings.caffeineAutoStopMinutes = 0; mgr.toggleCaffeine() } },
+        { name: "caffeine-manual-off", run: () => mgr.toggleCaffeine() },
+        { name: "caffeine-auto-stop-armed", run: () => { fakeSettings.caffeineAutoStopMinutes = 30; mgr.toggleCaffeine() } },
+        { name: "caffeine-auto-stop-fires", run: () => mgr.caffeineAutoStopTimer.triggered() },
+        { name: "caffeine-manual-off-cancels-timer", run: () => { mgr.toggleCaffeine() } },
+        { name: "caffeine-manual-off-done", run: () => mgr.toggleCaffeine() },
+
+        { name: "recording-starts", run: () => startRecorder([]) },
+        { name: "recording-stops-on-sigint", run: () => pressStop() },
+        { name: "recording-starts-deaf", run: () => startRecorder([2]) },
+        { name: "recording-ignores-sigint-gets-sigterm", run: () => pressStop() },
+        { name: "recording-starts-very-deaf", run: () => startRecorder([2, 15]) },
+        { name: "recording-ignores-sigterm", run: () => pressStop() },
+        { name: "recording-gets-sigkill", run: () => {} },
+        { name: "recording-starts-with-mic", run: () => startRecorder([2, 15], true) },
+        { name: "recording-mic-stops", run: () => pressStop() },
+        { name: "recording-mic-ended", run: () => {} }
+    ]
+
+    property int index: -1
+
+    Timer {
+        id: pump
+        interval: 150
+        repeat: false
+        onTriggered: { stage.snap(stage.steps[stage.index].name); stage.next() }
+    }
+
+    function next() {
+        index++
+        if (index >= steps.length) { console.log("HARNESS_DONE"); finished(); return }
+        steps[index].run()
+        pump.restart()
+    }
+
+    Component.onCompleted: { FakeSystem.reset(); Qt.callLater(next) }
+}

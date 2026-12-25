@@ -1,0 +1,70 @@
+import QtQuick
+import "project/components/theme"
+import "project/components/theme/pill"
+
+// Drives the REAL MediaAccentExtractor (Canvas pixel read) with generated cover images.
+Item {
+    id: stage
+    signal finished()
+
+    MediaAccentExtractor {
+        id: extractor
+        settleMs: 300
+    }
+
+    PillColorSettings {
+        id: pill
+        themeId: "pixel-blue"
+        appearanceMode: "dark"
+        mediaAccent: "#ff8000"
+        mediaStrength: 0
+    }
+
+    function hex(c) {
+        const part = v => Math.round(v * 255).toString(16).padStart(2, "0")
+        return "#" + part(c.r) + part(c.g) + part(c.b)
+    }
+
+    function snap(label) {
+        console.log("RESULT " + JSON.stringify({ label: label, accent: extractor.accent, valid: extractor.valid,
+            icon: hex(pill.moduleIconColor), active: hex(pill.activeColor), strength: pill.mediaStrength }))
+    }
+
+    property var steps: [
+        { name: "orange-cover", run: () => { extractor.source = "file://@DIR@/orange.png" } },
+        { name: "blue-cover", run: () => { extractor.source = "file://@DIR@/blue.png" } },
+        { name: "grey-cover-has-no-accent", run: () => { extractor.source = "file://@DIR@/grey.png" } },
+        { name: "back-to-orange", run: () => { extractor.source = "file://@DIR@/orange.png" } },
+        { name: "light-surface-darkens", run: () => { extractor.surfaceColor = "#F4F5F7" } },
+        { name: "inactive-clears", run: () => { extractor.active = false } },
+        { name: "reactivated", run: () => { extractor.surfaceColor = "#101114"; extractor.active = true } },
+        // R67: a new cover keeps the last colour until its own is read (no dip back to the theme).
+        { name: "switch-keeps-colour", run: () => { extractor.source = "file://@DIR@/blue.png"; stage.snap("switch-keeps-colour-now") } },
+        { name: "back-to-orange-again", run: () => { extractor.source = "file://@DIR@/orange.png" } },
+        { name: "missing-file-has-no-accent", run: () => { extractor.source = "file://@DIR@/does-not-exist.png" } },
+        { name: "empty-source-clears", run: () => { extractor.source = "" } },
+        // Pill content colours: theme colours at strength 0, the artwork colour at 1,
+        // and a straight RGB mix in between.
+        { name: "tint-off", run: () => { pill.mediaStrength = 0 } },
+        { name: "tint-half", run: () => { pill.mediaStrength = 0.5 } },
+        { name: "tint-full", run: () => { pill.mediaStrength = 1 } }
+    ]
+
+    property int index: -1
+
+    Timer {
+        id: pump
+        interval: 400
+        repeat: false
+        onTriggered: { stage.snap(stage.steps[stage.index].name); stage.next() }
+    }
+
+    function next() {
+        index++
+        if (index >= steps.length) { console.log("HARNESS_DONE"); finished(); return }
+        steps[index].run()
+        pump.restart()
+    }
+
+    Component.onCompleted: Qt.callLater(next)
+}

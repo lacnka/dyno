@@ -1,0 +1,5 @@
+module Quickshell.Services.Pam
+PamContext PamContext.qml
+singleton PamResult PamResult.qml
+singleton PamError PamError.qml
+singleton FakePam FakePam.qml

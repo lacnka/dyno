@@ -1,0 +1,111 @@
+[
+{
+"name": "idle",
+"actions": []
+},
+  {
+"name": "everything-on",
+"actions": [
+"ws:1,3*,5",
+"privacy:both",
+"power:charging",
+"live:media",
+"tray:2"
+]
+},
+  {
+"name": "workspace-pill-off",
+"actions": [
+"pref:workspacePillEnabled=false"
+]
+},
+  {
+"name": "switch-badge-off",
+"actions": [
+"pref:workspaceBadgeEnabled=false",
+"badge:3"
+]
+},
+  {
+"name": "switch-badge-on",
+"actions": [
+"pref:workspaceBadgeEnabled=true",
+"badge:12"
+]
+},
+  {
+"name": "badge-gone",
+"actions": [
+"badge:none"
+]
+},
+  {
+"name": "privacy-off",
+"actions": [
+"pref:privacyDotsEnabled=false"
+]
+},
+  {
+"name": "privacy-off-open",
+"actions": [
+"open"
+]
+},
+  {
+"name": "privacy-off-closed",
+"actions": [
+"close"
+]
+},
+  {
+"name": "charge-off",
+"actions": [
+"pref:chargeIndicatorEnabled=false"
+]
+},
+  {
+"name": "tray-off",
+"actions": [
+"pref:systemTrayEnabled=false"
+]
+},
+  {
+"name": "all-back-on",
+"actions": [
+"pref:workspacePillEnabled=true",
+"pref:privacyDotsEnabled=true",
+"pref:chargeIndicatorEnabled=true",
+"pref:systemTrayEnabled=true"
+]
+},
+  {
+"name": "icons-phosphor",
+"actions": [
+"pref:iconStyle=phosphor",
+"req:controlCentre"
+]
+},
+  {
+"name": "icons-tabler-fill",
+"actions": [
+"pref:iconStyle=tabler-fill"
+]
+},
+  {
+"name": "icons-unknown-style",
+"actions": [
+"pref:iconStyle=no-such-style",
+"req:controlCentre"
+]
+},
+  {
+"name": "plain",
+"actions": [
+"privacy:none",
+"power:none",
+"live:none",
+"ws:",
+"tray:0"
+]
+}
+]

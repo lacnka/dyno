@@ -1,0 +1,72 @@
+import QtQuick
+import "project"
+import "project/components"
+import "project/components/theme"
+import "project/components/popup/controlCentre"
+
+// The REAL Control Centre media card, compact and large: where its parts sit.
+Item {
+    id: stage
+    width: 500
+    height: 400
+    signal finished()
+
+    QtObject {
+        id: prefs
+PREFS_PROPS
+    }
+
+    ColorManager { id: palette; themeId: appSettings.paletteKey; appearanceMode: appSettings.appearanceMode }
+    IslandSettings { id: appSettings; preferences: prefs; colorManager: palette }
+
+    MediaPlayerCard {
+        id: card
+        x: 20; y: 20; width: 428
+        settings: appSettings
+        sharedSurfaceRadius: 32
+        manager: QtObject {
+            property string mediaTrackTitle: "A title"
+            property string mediaTrackArtist: "An artist"
+            property string mediaTrackAlbum: ""
+            property string mediaTrackArtUrl: ""
+            property real mediaLength: 200
+            property real mediaPosition: 50
+            property bool mediaIsPlaying: true
+            property bool mediaCanGoPrevious: true
+            property bool mediaCanGoNext: true
+            property bool mediaCanTogglePlaying: true
+            function mediaPrevious() {} function mediaNext() {} function mediaTogglePlaying() {}
+        }
+    }
+
+    function box(item) {
+        const p = item.mapToItem(card, 0, 0)
+        return { x: p.x, y: p.y, w: item.width, h: item.height }
+    }
+
+    function snap(label) {
+        console.log("RESULT " + JSON.stringify({
+            label: label, w: card.width, h: card.height, large: card.large,
+            art: box(card.artworkItem), info: box(card.infoItem),
+            controls: box(card.controlsItem), progress: box(card.progressItem)
+        }))
+    }
+
+    property var steps: [
+        { name: "compact", run: () => { prefs.controlCentreMediaLarge = false } },
+        { name: "compact-with-album", run: () => { card.manager.mediaTrackAlbum = "An album" } },
+        { name: "large", run: () => { prefs.controlCentreMediaLarge = true } }
+    ]
+    property int index: -1
+
+    Timer { id: pump; interval: 300; onTriggered: { stage.snap(stage.steps[stage.index].name); stage.next() } }
+
+    function next() {
+        index++
+        if (index >= steps.length) { console.log("HARNESS_DONE"); finished(); return }
+        steps[index].run()
+        pump.start()
+    }
+
+    Component.onCompleted: Qt.callLater(next)
+}

@@ -1,0 +1,206 @@
+import QtQuick
+import Quickshell.Io
+import Quickshell.Wayland
+import "project/components/services"
+
+// Drives the REAL PowerAutomation (Settings > Power) with a stand-in battery,
+// lock screen and system actions, a fake notify-send / hyprctl / pgrep and
+// stand-in idle monitors.
+Item {
+    id: stage
+    signal finished()
+
+    QtObject {
+        id: battery
+        property bool batteryAvailable: true
+        property int batteryPercentage: 60
+        property bool runningOnBattery: false
+        property bool discharging: false
+        property bool fullyCharged: false
+        property string batteryStatus: "Charging"
+        property string batteryTimeText: "1 hr 5 min remaining"
+        property string activeMode: "lite"
+        property var modes: []
+        function setMode(mode) { modes = modes.concat([mode]); Qt.callLater(() => activeMode = mode) }
+    }
+
+    QtObject {
+        id: lock
+        property bool enabled: true
+        property bool active: false
+    }
+
+    QtObject {
+        id: actions
+        property var runs: []
+        function runAction(action) { runs = runs.concat([action]); if (action === "lock") lock.active = true; return true }
+    }
+
+    PowerAutomation {
+        id: auto
+        powerManager: battery
+        systemActions: actions
+        lockScreen: lock
+        onSaverPreviousEdited: mode => auto.saverPrevious = mode
+        onBatteryLow: stage.tones++
+    }
+    property int tones: 0
+
+    // DynoShell started again (R75).
+    Component { id: maker; PowerAutomation { powerManager: battery; saverOnBattery: true; ready: false; onSaverPreviousEdited: mode => saverPrevious = mode } }
+    property var again: null
+
+    property int mark: 0
+    function since(prefix) { return FakeSystem.log.slice(stage.mark).filter(l => l.indexOf(prefix) === 0) }
+    function check(label, ok, detail) {
+        console.log("RESULT " + JSON.stringify({ label: label, ok: !!ok, detail: detail === undefined ? "" : String(detail) }))
+    }
+    function unplug(percent) { battery.batteryPercentage = percent; battery.runningOnBattery = true; battery.discharging = true; battery.batteryStatus = "On battery" }
+    function plugIn() { battery.runningOnBattery = false; battery.discharging = false; battery.batteryStatus = "Charging" }
+    function monitor(minutes) { const list = IdleMonitors.withTimeout(minutes * 60); return list.length === 1 ? list[0] : null }
+
+    readonly property var steps: [
+        { label: "defaults", run: () => {}, wait: 200, check: () => {
+            stage.check("by default nothing runs, no idle monitor exists and the mode is left alone",
+                FakeSystem.log.length === 0 && IdleMonitors.live.length === 0 && battery.modes.length === 0, FakeSystem.log.join(",")) } },
+
+        { label: "saver on battery", run: () => { auto.saverOnBattery = true; stage.unplug(80) }, wait: 200, check: () => {
+            stage.check("with Power saver on battery, unplugging turns on Power saver",
+                battery.modes.join() === "eco" && battery.activeMode === "eco" && auto.saverActive, battery.modes.join()) } },
+
+        { label: "saver back", run: () => { stage.plugIn() }, wait: 200, check: () => {
+            stage.check("plugging in sets the previous mode back", battery.modes.join() === "eco,lite" && battery.activeMode === "lite" && !auto.saverActive, battery.modes.join()) } },
+
+        // R75: the system keeps the mode over a restart, so the saver must know what was before.
+        { label: "restart while saving", run: () => { stage.unplug(80) }, wait: 200, check: () => {
+            stage.check("the mode from before is stored while the saver is on", auto.saverPrevious === "lite" && battery.activeMode === "eco", auto.saverPrevious)
+            stage.again = maker.createObject(stage)
+            stage.again.saverPrevious = auto.saverPrevious
+            stage.again.ready = true
+            // The first one is gone: it may not answer for the new one.
+            auto.powerManager = null } },
+        { label: "restart while saving 2", run: () => { battery.modes = []; stage.plugIn() }, wait: 200, check: () => {
+            stage.check("after a restart of DynoShell plugging in still sets the previous mode back",
+                battery.activeMode === "lite" && battery.modes.join() === "lite" && stage.again.saverPrevious === "" && !stage.again.saverActive, battery.modes.join())
+            stage.again.destroy()
+            auto.saverState = { auto: false, previous: "", pending: false, settled: false }
+            auto.saverPrevious = ""
+            auto.powerManager = battery
+            battery.modes = ["eco", "lite"] } },
+
+        { label: "user wins", run: () => { stage.unplug(80) }, wait: 200, check: () => {} },
+        { label: "user wins 2", run: () => { battery.setMode("max") }, wait: 200, check: () => {} },
+        { label: "user wins 3", run: () => { battery.batteryPercentage = 70; stage.plugIn() }, wait: 200, check: () => {
+            stage.check("a mode picked by hand while on battery is kept, also after plugging in",
+                battery.modes.join() === "eco,lite,eco,max" && battery.activeMode === "max", battery.modes.join()) } },
+
+        { label: "below", run: () => {
+            auto.saverOnBattery = false
+            auto.saverBelow = 20
+            battery.modes = []
+            battery.activeMode = "lite"
+            stage.unplug(25)
+        }, wait: 200, check: () => {
+            stage.check("above the chosen level nothing changes", battery.modes.length === 0, battery.modes.join()) } },
+        { label: "below 2", run: () => { battery.batteryPercentage = 20 }, wait: 200, check: () => {
+            stage.check("at the chosen level Power saver turns on", battery.modes.join() === "eco", battery.modes.join()) } },
+        { label: "below 3", run: () => { stage.plugIn() }, wait: 200, check: () => {
+            stage.check("charging sets Balanced back", battery.modes.join() === "eco,lite", battery.modes.join()) } },
+
+        { label: "low", run: () => {
+            auto.saverBelow = 0
+            auto.lowNotice = true
+            auto.lowLevel = 15
+            stage.mark = FakeSystem.log.length
+            stage.unplug(16)
+            battery.batteryPercentage = 15
+            battery.batteryPercentage = 14
+        }, wait: 300, check: () => {
+            const sent = stage.since("notify-send")
+            stage.check("the low battery notice is sent once", sent.length === 1 && sent[0].indexOf("Battery low 15% left (1 hr 5 min remaining)") >= 0, sent.join(" | ")) } },
+
+        { label: "critical", run: () => { stage.mark = FakeSystem.log.length; battery.batteryPercentage = 5; battery.batteryPercentage = 4 }, wait: 300, check: () => {
+            const sent = stage.since("notify-send")
+            stage.check("at 5% the almost empty notice is sent, as critical", sent.length === 1 && sent[0].indexOf("--urgency=critical") >= 0, sent.join(" | "))
+            stage.check("both notices play the battery tone", stage.tones === 2, stage.tones) } },
+
+        { label: "full", run: () => {
+            stage.mark = FakeSystem.log.length
+            auto.fullNotice = true
+            stage.plugIn()
+            battery.batteryPercentage = 100
+            battery.fullyCharged = true
+        }, wait: 300, check: () => {
+            const sent = stage.since("notify-send")
+            stage.check("the fully charged notice is sent once", sent.length === 1 && sent[0].indexOf("Battery fully charged") >= 0, sent.join(" | ")) } },
+
+        { label: "no notify-send", run: () => { FakeSystem.notifyInstalled = false; auto.testNotice() }, wait: 300, check: () => {
+            const ok = auto.problem.indexOf("notify-send is not installed") === 0
+            FakeSystem.notifyInstalled = true
+            stage.check("a missing notify-send is reported", ok, auto.problem) } },
+
+        { label: "idle monitors", run: () => { auto.lockMinutes = 5; auto.screensMinutes = 10 }, wait: 200, check: () => {
+            stage.check("an idle monitor exists for each chosen action only, and respects inhibitors",
+                IdleMonitors.live.length === 2 && stage.monitor(5) !== null && stage.monitor(10) !== null && stage.monitor(5).respectInhibitors,
+                IdleMonitors.live.map(m => m.timeout).join()) } },
+
+        { label: "idle lock", run: () => { stage.monitor(5).isIdle = true }, wait: 200, check: () => {
+            stage.check("idle for the lock time locks once", actions.runs.join() === "lock" && lock.active, actions.runs.join()) } },
+
+        { label: "idle screens", run: () => { stage.mark = FakeSystem.log.length; stage.monitor(10).isIdle = true }, wait: 300, check: () => {
+            stage.check("idle for the screens time turns the screens off with Hyprland",
+                stage.since("hyprctl eval hl.dispatch(hl.dsp.dpms({ action = \"off\" }))").length === 1 && auto.screensOff, FakeSystem.log.slice(stage.mark).join(",")) } },
+
+        { label: "back", run: () => { stage.mark = FakeSystem.log.length; stage.monitor(5).isIdle = false; stage.monitor(10).isIdle = false }, wait: 300, check: () => {
+            stage.check("moving the mouse turns the screens on again", stage.since("hyprctl eval hl.dispatch(hl.dsp.dpms({ action = \"on\" }))").length === 1 && !auto.screensOff,
+                FakeSystem.log.slice(stage.mark).join(",")) } },
+
+        { label: "locked twice", run: () => { stage.monitor(5).isIdle = true }, wait: 200, check: () => {
+            stage.check("already locked: no second lock", actions.runs.join() === "lock", actions.runs.join()) } },
+
+        { label: "sleep plugged", run: () => { lock.active = false; actions.runs = []; auto.lockMinutes = 0; auto.sleepMinutes = 30; stage.plugIn() }, wait: 200, check: () => {} },
+        { label: "sleep plugged 2", run: () => { stage.monitor(30).isIdle = true }, wait: 200, check: () => {
+            stage.check("sleep only on battery: plugged in, the computer stays awake", actions.runs.length === 0, actions.runs.join()) } },
+        { label: "sleep battery", run: () => { stage.monitor(30).isIdle = false; stage.unplug(50); stage.monitor(30).isIdle = true }, wait: 200, check: () => {
+            stage.check("on battery it goes to sleep", actions.runs.join() === "suspend", actions.runs.join()) } },
+
+        { label: "sleep unplugged later", run: () => { stage.monitor(30).isIdle = false; stage.plugIn(); actions.runs = []; stage.monitor(30).isIdle = true }, wait: 200, check: () => {
+            const before = actions.runs.length
+            stage.unplug(49)
+            stage.check("the charger pulled out while nobody is there: it goes to sleep then", before === 0 && actions.runs.join() === "suspend", before + actions.runs.join()) } },
+
+        { label: "keep awake", run: () => { auto.keepAwake = true }, wait: 200, check: () => {
+            stage.check("while Keep awake is on no idle monitor exists", IdleMonitors.live.length === 0, IdleMonitors.live.length) } },
+        { label: "keep awake off", run: () => { auto.keepAwake = false; auto.screensMinutes = 0; auto.sleepMinutes = 0 }, wait: 200, check: () => {
+            stage.check("turning the actions off removes their monitors", IdleMonitors.live.length === 0, IdleMonitors.live.length) } },
+
+        { label: "hypridle", run: () => { FakeSystem.hypridleRunning = true; auto.monitoring = true }, wait: 200, check: () => {
+            stage.check("opening the page looks for hypridle once", auto.hypridleRunning && FakeSystem.log.filter(l => l === "pgrep -x hypridle").length === 1, "") } }
+    ]
+
+    property int index: -1
+    property bool phaseCheck: false
+
+    Timer { id: pump; interval: 40; onTriggered: stage.advance() }
+
+    function advance() {
+        const step = steps[index]
+        if (!phaseCheck) {
+            try { if (step.run) step.run() } catch (e) { check(step.label, false, "run threw: " + e) }
+            if (step.check) { phaseCheck = true; pump.interval = step.wait || 40; pump.start(); return }
+        } else {
+            try { step.check() } catch (e) { check(step.label, false, "check threw: " + e) }
+            phaseCheck = false
+        }
+        next()
+    }
+
+    function next() {
+        index++
+        pump.interval = 40
+        if (index >= steps.length) { console.log("HARNESS_DONE"); finished(); return }
+        pump.start()
+    }
+
+    Component.onCompleted: { FakeSystem.reset(); Qt.callLater(next) }
+}

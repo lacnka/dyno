@@ -1,0 +1,23 @@
+[
+  {"name": "idle", "actions": []},
+  {"name": "one-workspace-open", "actions": ["ws:1*", "open"]},
+  {"name": "three-workspaces", "actions": ["ws:1,3*,5"]},
+  {"name": "focused-empty", "actions": ["ws:1,3"]},
+  {"name": "two-again", "actions": ["ws:2*,4"]},
+  {"name": "two-digits-first", "actions": ["ws:12*,14,15"]},
+  {"name": "two-digits-last", "actions": ["ws:2,3,12*"]},
+  {"name": "one-focused", "actions": ["ws:1*,3"]},
+  {"name": "eleven-focused", "actions": ["ws:2,11*"]},
+  {"name": "closed", "actions": ["close"]},
+  {"name": "badge", "actions": ["badge:4"]},
+  {"name": "badge-gone", "actions": ["badge:none"]},
+  {"name": "badge-two-digits", "actions": ["badge:12"]},
+  {"name": "badge-hover", "actions": ["hover:on"]},
+  {"name": "badge-gone-hovered", "actions": ["badge:none"]},
+  {"name": "unhover", "actions": ["hover:off"]},
+  {"name": "badge-with-media", "actions": ["live:media", "badge:3"]},
+  {"name": "badge-with-media-gone", "actions": ["badge:none", "live:none"]},
+  {"name": "badge-while-open", "actions": ["open", "badge:5"]},
+  {"name": "close-with-badge", "actions": ["close"]},
+  {"name": "end", "actions": ["badge:none", "ws:"]}
+]

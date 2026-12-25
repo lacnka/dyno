@@ -1,0 +1,79 @@
+import QtQuick
+import Quickshell.Services.Mpris
+import "project/components/services"
+
+// Drives the REAL MediaManager with fake players (stubs/Quickshell/Services/Mpris).
+Item {
+    id: stage
+    signal finished()
+
+    component Player: QtObject {
+        property string trackTitle: ""
+        property string trackArtist: ""
+        property string trackAlbum: ""
+        property string trackArtUrl: ""
+        property bool isPlaying: false
+        property bool canControl: true
+        property bool canGoPrevious: true
+        property bool canGoNext: true
+        property bool canTogglePlaying: true
+        property bool canSeek: true
+        property real position: 0
+        property real length: 0
+        function togglePlaying() { isPlaying = !isPlaying }
+    }
+    Player { id: browser; trackTitle: "Video" }
+    Player { id: music; trackTitle: "Song" }
+    Player { id: bridge; trackTitle: "Bridge"; canControl: false; isPlaying: true }
+
+    MediaManager { id: mgr }
+
+    function check(label, ok, detail) {
+        console.log("RESULT " + JSON.stringify({ label: label, ok: !!ok, detail: detail === undefined ? "" : String(detail) }))
+    }
+
+    readonly property var steps: [
+        { label: "no player: nothing to show", run: () => {}, check: () => {
+            stage.check("no player: nothing to show", !mgr.available && mgr.trackTitle === "", mgr.trackTitle) } },
+        { label: "playing", run: () => { Mpris.players.values = [bridge, browser, music]; music.isPlaying = true }, check: () => {
+            stage.check("the player that plays and can be controlled is shown", mgr.trackTitle === "Song" && mgr.isPlaying, mgr.trackTitle) } },
+        { label: "paused", run: () => { mgr.togglePlayback() }, check: () => {
+            stage.check("R75: Pause keeps the card on that player", mgr.trackTitle === "Song" && !mgr.isPlaying, mgr.trackTitle) } },
+        { label: "other", run: () => { browser.isPlaying = true }, check: () => {
+            stage.check("another player that starts takes over", mgr.trackTitle === "Video" && mgr.isPlaying, mgr.trackTitle) } },
+        { label: "both", run: () => { music.isPlaying = true }, check: () => {
+            stage.check("R75: with two that play, the first one stays", mgr.trackTitle === "Video", mgr.trackTitle) } },
+        { label: "closed", run: () => { Mpris.players.values = [bridge, music]; music.isPlaying = false }, check: () => {
+            stage.check("closed: the next one that can be controlled", mgr.trackTitle === "Song", mgr.trackTitle) } }
+    ]
+
+    property int index: -1
+    property bool phaseCheck: false
+
+    Timer {
+        id: pump
+        interval: 40
+        onTriggered: stage.advance()
+    }
+
+    function advance() {
+        const step = steps[index]
+        if (!phaseCheck) {
+            try { if (step.run) step.run() } catch (e) { check(step.label, false, "run threw: " + e) }
+            if (step.check) { phaseCheck = true; pump.interval = step.wait || 40; pump.start(); return }
+        } else {
+            try { step.check() } catch (e) { check(step.label, false, "check threw: " + e) }
+            phaseCheck = false
+        }
+        next()
+    }
+
+    function next() {
+        index++
+        pump.interval = 40
+        if (index >= steps.length) { console.log("HARNESS_DONE"); finished(); return }
+        pump.start()
+    }
+
+    Component.onCompleted: Qt.callLater(next)
+}

@@ -1,0 +1,97 @@
+import QtQuick
+import "project/components/layout"
+
+// R67: loads the real BatteryIcon with the tints that used to flip its fill. Prints one RESULT line per case.
+Item {
+    id: root
+    signal finished()
+    width: 200; height: 200
+
+    QtObject {
+        id: s
+        property color textOnSurfaceColor: "white"
+        property string fontFamily: "sans-serif"
+        property var motion: ({ global: { motionEnabled: false } })
+        // For AdaptivePillContent: one picture of your own with its tint turned off.
+        property real adaptivePillMaximumWidth: 300
+        property real letterSpacing: 0
+        property var pillColors: ({ clearSurfaceColor: "transparent", moduleIconColor: "#FF8000", moduleLabelColor: "white" })
+        function pillGeometry() { return { iconSize: 16, pillRadius: 8, iconRadius: 4, horizontalPadding: 8,
+            verticalPadding: 4, contentGap: 6, endEdgeCompensation: 0, pillHeight: 24, iconInset: 0, iconStartCompensation: 0 } }
+        function iconTintedUrl(url) { return String(url).indexOf("#own-colours") < 0 }
+    }
+
+    Component {
+        id: pillContent
+        AdaptivePillContent { settings: s; label: "Weather" }
+    }
+
+    function findIcon(item) {
+        for (const c of item.children) {
+            if (c.tintColor !== undefined && c.source !== undefined && c.tintEnabled !== undefined)
+                return c
+            const deeper = findIcon(c)
+            if (deeper) return deeper
+        }
+        return null
+    }
+
+    // name, tint, darkSurface ("" = let the glyph work it out), percent, charging
+    readonly property var cases: [
+        ["white-on-dark", "#FFFFFF", "", 60, false],
+        // White tinted 90 % towards the readable pink of a #FF0078 cover: the old guess said "light surface".
+        ["artwork-pink-guess", "@PINK@", "", 60, false],
+        ["artwork-pink-pill", "@PINK@", "dark", 60, false],
+        ["artwork-red-pill", "#D74B47", "dark", 60, false],
+        ["light-mode-text", "#1A202A", "", 60, false],
+        ["light-mode-pill", "@LIGHTTINT@", "light", 60, false],
+        ["artwork-low-pill", "@PINK@", "dark", 12, false],
+        ["artwork-charging-pill", "@PINK@", "dark", 60, true]
+    ]
+
+    Component {
+        id: glyph
+        BatteryIcon { settings: s; height: 14 }
+    }
+
+    Component.onCompleted: {
+        for (const c of cases) {
+            const props = { tintColor: c[1], percent: c[3], charging: c[4] }
+            if (c[2] !== "")
+                props.darkSurface = c[2] === "dark"
+            const b = glyph.createObject(root, props)
+            console.log("RESULT " + JSON.stringify({
+                name: c[0], dark: b.darkSurface, fill: String(b.fillColor), number: String(b.numberColor)
+            }))
+            b.destroy()
+        }
+        // R67: the pill module must honour "tint off" for a picture of your own.
+        for (const [name, file] of [["own-icon-untinted", Qt.resolvedUrl("project/assets/icons/calendar-clock.svg") + "#own-colours"], ["theme-icon-tinted", Qt.resolvedUrl("project/assets/icons/calendar-clock.svg")]]) {
+            const p = pillContent.createObject(root, { iconSource: file })
+            const icon = findIcon(p)
+            console.log("RESULT " + JSON.stringify({ name: name, tinted: icon ? icon.tintEnabled : null }))
+            p.destroy()
+        }
+        drawn.start()
+    }
+
+    // R75: the track was drawn under the whole battery, and its soft edge showed as a pale outline around the fill.
+    // The edge left of the level must look like the fill alone: the same shape next to it, in the fill's colour.
+    Rectangle {
+        id: sheet
+        width: 120; height: 60; color: "#000000"
+        BatteryIcon { id: charging; settings: s; x: 4; y: 4; height: 28; percent: 70; charging: true; darkSurface: true; showPercent: false }
+        Item {
+            x: 64; y: 4; width: charging.bodyWidth * 0.7; height: 28; clip: true
+            Rectangle { width: charging.bodyWidth; height: 28; radius: charging.bodyRadius; color: charging.fillColor; antialiasing: true }
+        }
+    }
+    Timer {
+        id: drawn
+        interval: 300
+        onTriggered: sheet.grabToImage(result => {
+            result.saveToFile("@SHEET@")
+            root.finished()
+        })
+    }
+}

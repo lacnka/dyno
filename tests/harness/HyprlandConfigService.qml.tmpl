@@ -1,0 +1,249 @@
+import QtQuick
+import Quickshell.Io
+import Quickshell.Hyprland
+import "project/components/services"
+
+// Drives the REAL HyprlandConfigManager. scripts/hyprland-config.sh is a model
+// here (its own test runs the real one): what it was asked, and what it answers.
+Item {
+    id: stage
+    signal finished()
+
+    component Preferences: QtObject {
+        property string environmentJson: "[]"
+        property string startupAppsJson: "[]"
+        property bool adminWindowEnabled: true
+        property string displaySettingsJson: "{}"
+        property string keybindingsJson: '{"dnd":"SUPER+N"}'
+        property string inputOptionsJson: "{}"
+        property string terminalApp: ""
+        property string hyprlandConfigJson: "{}"
+    }
+
+    Preferences { id: prefs }
+    Preferences { id: prefs2 }
+    Preferences { id: prefs3 }
+
+    HyprlandConfigManager {
+        id: mgr
+        preferences: prefs
+        configDirectory: "/cfg"
+        scriptPath: "/shell/hyprland-config.sh"
+        settleMs: 40
+    }
+
+    // Two more starts of the shell: after an install, and in the middle of a question.
+    HyprlandConfigManager {
+        id: installed
+        preferences: prefs2
+        configDirectory: "/cfg2"
+        scriptPath: "/shell/hyprland-config.sh"
+        settleMs: 40
+    }
+
+    HyprlandConfigManager {
+        id: again
+        preferences: prefs3
+        configDirectory: "/cfg3"
+        scriptPath: "/shell/hyprland-config.sh"
+        settleMs: 40
+    }
+
+    // ---- the script ----
+    property var model: ({})
+    property var asked: []
+    property string takeFails: ""
+    property string backFails: ""
+
+    readonly property string old: '@@dynoshell home /h\n\n@@dynoshell file /h/.config/hypr/hyprland.lua\n'
+        + 'hl.env("LIBVA_DRIVER_NAME", "nvidia")\nhl.exec_cmd("waybar")\nhl.monitor({ output = "DP-1", mode = "preferred", vrr = 1 })\n'
+        + '\n@@dynoshell monitors\n[{"id":0,"name":"DP-1","description":"D","width":2560,"height":1440,"refreshRate":144,"x":0,"y":0,"scale":1.25,"transform":0,"disabled":false,"availableModes":[]}]\n'
+        + '\n@@dynoshell option kb_layout\n{"option":"input:kb_layout","str":"us,de","set":true}\n\n@@dynoshell end\n'
+
+    function reset(more) {
+        stage.model = Object.assign({ own: false, wanted: false, waiting: false, request: false, "import": false, provider: "lua", loaded: false, explicit: "", now: "lua", backup: "" }, more || {})
+        stage.asked = []; stage.takeFails = ""; stage.backFails = ""
+    }
+
+    function answer(cmd) {
+        if (cmd[0] !== "env" || cmd[3] !== "/shell/hyprland-config.sh")
+            return null
+
+        const m = stage.model
+        const what = cmd[4]
+        stage.asked = stage.asked.concat([cmd.slice(4).join(" ")])
+
+        if (what === "status")
+            return { code: 0, out: Object.keys(m).map(k => k + "=" + (m[k] === true ? "yes" : m[k] === false ? "no" : m[k])).join("\n") + "\nmain=/h/.config/hypr/hyprland.lua\ncustom=/cfg/custom.lua\n" }
+        if (what === "read" || what === "old")
+            return { code: 0, out: stage.old }
+        if (what === "take") {
+            if (stage.takeFails !== "")
+                return { code: 1, err: stage.takeFails + "\n" }
+            stage.model = Object.assign({}, m, { own: true, wanted: true, loaded: m.provider === "lua" && !m.deaf, waiting: cmd.length > 5, backup: "/b/1", request: false })
+            if (m.tooSlow) Object.assign(stage.model, { own: false, wanted: false, loaded: false, waiting: false })
+            if (m.silentThen) { stage.model.provider = "silent"; stage.model.loaded = false }
+            Hyprland.rawEvent({ name: "configreloaded" })
+            return { code: 0, out: "taken\n" }
+        }
+        if (what === "back") {
+            if (stage.backFails !== "")
+                return { code: 1, err: stage.backFails + "\n" }
+            if (!m.wanted)
+                return { code: 0, out: "not ours\n" }
+            stage.model = Object.assign({}, m, { own: false, wanted: false, loaded: false, waiting: false, backup: "" })
+            Hyprland.rawEvent({ name: "configreloaded" })
+            return { code: 0, out: "back\n" }
+        }
+        if (what === "keep") {
+            if (!m.own)
+                return { code: 1, err: "This computer took too long, so your config from before is already back. Try it again.\n" }
+            stage.model = Object.assign({}, m, { waiting: false })
+        }
+        if (what === "release") stage.model = Object.assign({}, m, { wanted: false })
+        if (what === "unrequest") stage.model = Object.assign({}, m, { request: false })
+        if (what === "imported") { const next = Object.assign({}, m); next["import"] = false; stage.model = next }
+        return { code: 0, out: "" }
+    }
+
+    function snap(label) {
+        const which = stage.steps[stage.index].manager || mgr
+        const p = which.preferences
+        console.log("RESULT " + JSON.stringify({
+            label: label,
+            asked: stage.asked,
+            log: FakeSystem.log.filter(l => l.indexOf("env ") !== 0),
+            reloads: FakeSystem.log.slice(stage.mark).filter(l => l === "hyprctl reload").length,
+            situation: which.situation, ours: which.ours, busy: which.busy, asking: which.asking, left: which.secondsLeft,
+            message: which.message, isError: which.messageIsError,
+            bindings: JSON.parse(p.keybindingsJson), displays: JSON.parse(p.displaySettingsJson), environment: JSON.parse(p.environmentJson),
+            startup: JSON.parse(p.startupAppsJson), input: JSON.parse(p.inputOptionsJson), record: which.record,
+            files: FakeSystem.files, note: stage.note
+        }))
+    }
+
+    property var note: null
+    property int mark: 0
+
+    property var steps: [
+        { name: "start-changes-nothing", run: () => { stage.reset(); mgr.ready = true } },
+        { name: "take-over-asks", run: () => { stage.asked = []; mgr.takeOver() } },
+        { name: "go-back-restores-all", run: () => { stage.asked = []; mgr.goBack("") } },
+        // The keys are still being freed: only then the config from before is loaded.
+        { name: "waits-for-the-shortcuts", run: () => { mgr.takeOver(); slow.restart() } },
+        { name: "... until-they-are-sent", run: () => { mgr.sending = false } },
+        { name: "no-answer-goes-back", wait: 700, run: () => { stage.asked = []; mgr.countdown.interval = 10; mgr.takeOver() } },
+        { name: "keep-it", wait: 700, run: () => { mgr.countdown.interval = 1000; mgr.askingChanged.connect(stage.keepOnce); mgr.takeOver() } },
+        { name: "reset-gives-the-first-shortcuts-again", run: () => { prefs.keybindingsJson = "{}"; prefs.inputOptionsJson = "{}"; prefs.hyprlandConfigJson = "{}" } },
+        { name: "back-fails", run: () => { stage.backFails = "The config from before is gone: /b/1"; mgr.goBack("") } },
+        { name: "go-back-later-keeps-own-shortcuts", run: () => {
+            stage.backFails = ""
+            const b = JSON.parse(prefs.keybindingsJson); b.dnd = "SUPER+N"; b.lock = "CTRL+ALT+L"; prefs.keybindingsJson = JSON.stringify(b)
+            mgr.goBack("") } },
+        { name: "take-refused", run: () => { stage.asked = []; stage.takeFails = "Hyprland was started with its own config file (/x)."; mgr.takeOver() } },
+        { name: "not-loaded-goes-back", wait: 700, run: () => { stage.reset({ deaf: true }); mgr.takeOver() } },
+        { name: "the-script-went-back-alone", wait: 700, run: () => {
+            stage.reset(); mgr.askingChanged.connect(stage.guardOnce); mgr.takeOver() } },
+        // Slow computers: the script went back before the question, or before the answer.
+        { name: "back-before-the-question", wait: 700, run: () => {
+            stage.reset({ tooSlow: true }); mgr.takeOver() } },
+        { name: "kept-too-late", wait: 700, run: () => {
+            stage.reset(); mgr.askingChanged.connect(stage.lateOnce); mgr.takeOver() } },
+        { name: "hyprlang-waits-for-the-login", run: () => { stage.reset({ provider: "conf", now: "conf" }); mgr.takeOver() } },
+        { name: "replaced-is-only-told", run: () => {
+            stage.reset({ wanted: true, backup: "/b/1" }); Hyprland.rawEvent({ name: "configreloaded" }) } },
+        { name: "leave-the-other", run: () => { stage.asked = []; mgr.leaveOther() } },
+
+        // The installer.
+        { name: "asked-by-the-installer", manager: mgr, run: () => {
+            stage.reset({ request: true }); Hyprland.rawEvent({ name: "configreloaded" }) } },
+        { name: "installer-refused-once", wait: 700, run: () => {
+            mgr.keep(); stage.reset({ request: true }); prefs.hyprlandConfigJson = "{}"
+            stage.takeFails = "No."; Hyprland.rawEvent({ name: "configreloaded" }) } },
+        { name: "first-start-after-an-install", manager: installed, run: () => {
+            stage.reset({ own: true, wanted: true, loaded: true, "import": true, backup: "/b/2" }); installed.ready = true } },
+        { name: "start-in-the-middle-of-the-question", manager: again, run: () => {
+            stage.reset({ own: true, wanted: true, loaded: true, waiting: true, backup: "/b/3" })
+            installed.ready = false; mgr.ready = false
+            prefs3.hyprlandConfigJson = '{"started":true,"added":{"lock":"SUPER+L"}}'; prefs3.keybindingsJson = '{"lock":"SUPER+L","dnd":"SUPER+N"}'
+            again.ready = true } },
+        { name: "and-no-answer", manager: again, run: () => { again.goBack("") } },
+
+        // Hyprland is too busy to answer.
+        { name: "silent-is-not-taken", run: () => {
+            again.ready = false; stage.reset({ provider: "silent" }); prefs.keybindingsJson = '{"dnd":"SUPER+N"}'; prefs.hyprlandConfigJson = "{}"
+            mgr.ready = true; mgr.takeOver() } },
+        { name: "silent-installer-waits", run: () => { stage.reset({ provider: "silent", request: true }); Hyprland.rawEvent({ name: "configreloaded" }) } },
+        { name: "silent-installer-goes-on", wait: 700, run: () => { stage.model = Object.assign({}, stage.model, { provider: "lua" }) } },
+        { name: "silent-after-the-change-still-asks", wait: 700, run: () => { mgr.goBack(""); silentLater.restart() } },
+
+        // The two lists.
+        { name: "variables", run: () => {
+            mgr.keep(); stage.reset(); prefs.environmentJson = "[]"
+            stage.note = [mgr.setVariable("A", "1", ""), mgr.setVariable("B", "$HOME/x", ""), mgr.setVariable("A", "2", ""), mgr.setVariable("C", "3", "A"), mgr.setVariable("1", "", "")]
+            mgr.switchVariable("B", false) } },
+        { name: "variables-removed", run: () => { mgr.switchVariable("B", true); mgr.removeVariable("C"); mgr.addNvidia() } },
+        { name: "startup-apps", run: () => {
+            prefs.startupAppsJson = '[{"name":"Bar","command":"waybar","on":false}]'
+            mgr.addApp({ name: "htop", command: "htop", terminal: true }); prefs.terminalApp = "foot"; prefs.adminWindowEnabled = false } },
+        { name: "startup-apps-switched", run: () => { mgr.switchApp("waybar", true); mgr.removeApp("htop"); prefs.adminWindowEnabled = true } },
+        { name: "own-lines-are-opened", run: () => { FakeSystem.log = []; mgr.openCustom() } }
+    ]
+
+    Timer {
+        id: slow
+        interval: 250
+        onTriggered: { mgr.sending = true; stage.asked = []; mgr.goBack("") }
+    }
+
+    Timer {
+        id: silentLater
+        interval: 250
+        onTriggered: { stage.reset({ silentThen: true }); mgr.takeOver() }
+    }
+
+    function keepOnce() {
+        if (!mgr.asking)
+            return
+        mgr.askingChanged.disconnect(stage.keepOnce)
+        mgr.keep()
+    }
+
+    function lateOnce() {
+        if (!mgr.asking)
+            return
+        mgr.askingChanged.disconnect(stage.lateOnce)
+        stage.model = Object.assign({}, stage.model, { own: false, wanted: false, loaded: false, waiting: false })
+        mgr.keep()
+    }
+
+    function guardOnce() {
+        if (!mgr.asking)
+            return
+        mgr.askingChanged.disconnect(stage.guardOnce)
+        stage.model = Object.assign({}, stage.model, { own: false, wanted: false, loaded: false, waiting: false })
+        Hyprland.rawEvent({ name: "configreloaded" })
+    }
+
+    property int index: -1
+
+    Timer {
+        id: pump
+        repeat: false
+        onTriggered: {
+            stage.snap(stage.steps[stage.index].name)
+            stage.next()
+        }
+    }
+
+    function next() {
+        index++
+        if (index >= steps.length) { console.log("HARNESS_DONE"); finished(); return }
+        stage.mark = FakeSystem.log.length
+        steps[index].run()
+        pump.interval = steps[index].wait || 400
+        pump.start()
+    }
+
+    Component.onCompleted: { FakeSystem.reset(); FakeSystem.handler = stage.answer; Qt.callLater(next) }
+}

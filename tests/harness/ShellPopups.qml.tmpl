@@ -1,0 +1,349 @@
+import QtQuick
+import Quickshell.Io
+import Quickshell.Networking
+import Quickshell.Services.Pam
+import Quickshell
+
+// Drives the REAL shell.qml through what a person does with its popups: Escape,
+// a click beside a button, a lock with something open, a ring while a popup is
+// open, and a screen that is too low (R75). Every check prints one RESULT line
+// (see shell_popups_test.py).
+Item {
+    id: stage
+
+    signal finished()
+
+    property var shell: null
+    property int checks: 0
+
+    function check(label, ok, detail) {
+        checks++
+        console.log("RESULT " + JSON.stringify({ label: label, ok: !!ok, detail: String(detail) }))
+    }
+
+    function ipc(target) { return FakeSystem.ipc[target] }
+
+    function findNamed(name, from) {
+        return findWith(o => o.objectName === name, from)
+    }
+
+    function findWith(test, from) {
+        const seen = []
+        function walk(o) {
+            if (!o || seen.indexOf(o) >= 0) return null
+            seen.push(o)
+            if (test(o)) return o
+            for (const list of [o.data, o.children, o.resources, o.contentItem ? [o.contentItem] : null]) {
+                if (!list) continue
+                for (let i = 0; i < list.length; i++) { const f = walk(list[i]); if (f) return f }
+            }
+            return null
+        }
+        return walk(from || shell)
+    }
+
+    function clickItem(item) {
+        const point = item.mapToItem(null, item.width / 2, item.height / 2)
+        HarnessCompositor.click(item.Window.window, point.x, point.y)
+    }
+
+    // A service or an item of the running shell, by members only it has.
+    function has(...names) { return findWith(o => names.every(n => o[n] !== undefined)) }
+    property var island: null
+    property var commands: null
+    property var notifications: null
+    property var alarms: null
+    property var input: null
+    property var centre: null
+    property var inputPopup: null
+    property var networks: null
+
+    // The list of networks in the Control Centre.
+    property var home: null
+    property var office: null
+    property var keptRow: null
+
+    QtObject {
+        id: wifiCard
+        property int type: DeviceType.Wifi
+        property string name: "wlan0"
+        property bool scannerEnabled: false
+        property var networks: ({ values: [] })
+    }
+
+    // `asked`: what the last connection was asked with.
+    function net(name, values) {
+        const made = Qt.createQmlObject(
+            'import QtQuick; QtObject { property string name; property bool connected: false; property bool known: false;'
+            + ' property int state: 0; property bool stateChanging: false; property real signalStrength: 0.5; property int security: 0;'
+            + ' property string asked: ""; signal connectionFailed(int reason); function connect() { asked = "saved" }'
+            + ' function connectWithPsk(p) { asked = "psk:" + p } function disconnect() {} function forget() {} }', stage, "net")
+
+        made.name = name
+        for (const key in values)
+            made[key] = values[key]
+        return made
+    }
+    function rows() {
+        const list = findWith(o => o.rowsContentHeight !== undefined, networks)
+        const found = []
+        function walk(item) {
+            if (item.rowState !== undefined) found.push(item)
+            else for (let i = 0; i < item.children.length; i++) walk(item.children[i])
+        }
+        walk(list)
+        return found.sort((a, b) => a.y - b.y)
+    }
+    function rowTitles() { return rows().map(row => row.title).join("|") }
+    function rowOf(title) { return rows().find(row => row.title === title) }
+    function buttonOf(title, label) { return findWith(o => o.text === label && o.tapEnabled !== undefined, rowOf(title)) }
+
+    function press(name) { HarnessCompositor.key(island.Window.window, name) }
+    function locked() {
+        const list = FakeSystem.sessionLocks
+        return list.length > 0 && list[list.length - 1].locked
+    }
+    function unlock() {
+        const list = FakeSystem.sessionLocks
+        const field = list[list.length - 1].surfaces[0].content.passwordField
+        field.inputItem.text = "correct horse"
+        field.submit()
+    }
+    // How far down something reaches, in the window.
+    function bottomOf(item) { return item.mapToItem(null, 0, item.height).y }
+
+    readonly property var steps: [
+        { wait: 700, run: () => {
+            island = has("clockPillShown", "targetSurfaceHeight")
+            commands = has("maximumCommandLength", "execute")
+            notifications = has("bannerVisible", "closeBanner")
+            alarms = has("startStopwatch", "ringing")
+            input = has("configuredLayouts", "clipboardItems")
+            centre = has("requestPowerAction", "powerActionDialogOpen")
+            inputPopup = has("layoutPickerOpen", "emojiSearch")
+            check("the shell and its parts are there", [island, commands, notifications, alarms, input, centre, inputPopup].every(o => o !== null),
+                  [island, commands, notifications, alarms, input, centre, inputPopup].join())
+            ipc("island").toggle("spotlight") } },
+
+        // ---- Escape in Spotlight
+        { wait: 800, run: () => {
+            commands.execute("sleep 100")
+            check("a command runs", commands.running, commands.error)
+            press("Escape") } },
+        { wait: 200, run: () => {
+            check("Escape stops the command first and Spotlight stays (R67, R75)", !commands.running && commands.error === "Stopped." && shell.activePopup === "spotlight",
+                  commands.running + " " + commands.error + " " + shell.activePopup)
+            press("Escape") } },
+        { wait: 700, run: () => {
+            check("the next Escape closes it", shell.activePopup === "", shell.activePopup)
+
+            // ---- a lock while a banner is shown
+            notifications.bannerNotification = { id: 7, app: "Mail", app_name: "Mail", app_icon: "", summary: "Hello", body: "", actions: [], groupCount: 1 }
+            notifications.bannerVisible = true } },
+        { wait: 700, run: () => {
+            check("a banner is shown", island.bannerShown, "")
+            ipc("lock").lock() } },
+        { wait: 750, run: () => {
+            check("Lock does not wait until the banner has gone by itself", locked() && !island.bannerShown, locked() + " " + island.bannerShown)
+            unlock() } },
+
+        // ---- a ring while the Island is open
+        { wait: 2500, run: () => {
+            check("unlocked", !locked(), "")
+            ipc("island").toggle("control-centre")
+            alarms.startTimer(1000, "Tea") } },
+        { wait: 1900, run: () => {
+            check("a timer that rings can be stopped with a popup open", alarms.ringing !== null && island.clockPillShown && shell.activePopup === "control-centre",
+                  JSON.stringify(alarms.ringing) + island.clockPillShown)
+            const pill = island.clockPillItem
+            check("beside the open Island, not under it", pill.mapToItem(null, 0, 0).x >= island.surfaceInputRegion.mapToItem(null, island.surfaceInputRegion.width, 0).x,
+                  pill.mapToItem(null, 0, 0).x)
+            alarms.addToTimer(60000) } },
+        { wait: 100, run: () => {
+            check("one more minute for a timer that rings: quiet, and it counts again", alarms.ringing === null && alarms.timerRunning && alarms.timerRemaining() > 55000 && alarms.timerRemaining() <= 60000,
+                  JSON.stringify(alarms.timer))
+            check("the pill goes away with the Island open", !island.clockPillShown, "")
+            alarms.cancelTimer()
+
+            // ---- the power dialog
+            centre.powerMenuExpanded = true
+            centre.requestPowerAction("shutdown") } },
+        { wait: 700, run: () => {
+            check("the question before a shutdown is asked", centre.powerActionDialogOpen, "")
+            const card = findNamed("powerDialogCard")
+            const at = card.mapToItem(null, 6, card.height / 2)
+            HarnessCompositor.click(card.Window.window, at.x, at.y) } },
+        { wait: 500, run: () => {
+            check("a click in the question, beside its buttons, does not cancel it", centre.powerActionDialogOpen, "")
+            const card = findNamed("powerDialogCard")
+            const at = card.mapToItem(null, card.width / 2, -12)
+            HarnessCompositor.click(card.Window.window, at.x, at.y) } },
+        { wait: 600, run: () => {
+            check("a click beside it does", !centre.powerActionDialogOpen && shell.activePopup === "control-centre", shell.activePopup)
+
+            // ---- a question inside the list of networks
+            networks = has("openForgetDialog", "pendingForgetNetwork")
+            centre.expandedSection = "wifi" } },
+        { wait: 700, run: () => networks.openForgetDialog({ name: "Cafe", known: true }) },
+        { wait: 600, run: () => {
+            const card = findWith(o => o.inset !== undefined && o.surfaceItem === undefined && o.visible === true && o.width > 100, networks)
+            let cut = []
+            for (let p = card; p && p.surfaceItem === undefined; p = p.parent)
+                if (p.clip === true) cut.push(p)
+            check("a question in the list of networks dims the whole popup", networks.pendingForgetNetwork !== null && cut.length === 0, cut)
+            const at = card.mapToItem(null, card.width / 2, -12)
+            HarnessCompositor.click(card.Window.window, at.x, at.y) } },
+        { wait: 600, run: () => {
+            check("a click beside that question closes it", networks.pendingForgetNetwork === null && !networks.modalDialogOpen && centre.expandedSection === "wifi",
+                  networks.modalDialogOpen + centre.expandedSection)
+
+            // ---- the networks themselves
+            home = net("Home", { known: true, signalStrength: 0.4, security: WifiSecurityType.Sae })
+            office = net("Office", { signalStrength: 0.9, security: WifiSecurityType.Wpa2Psk })
+            const cafe = net("Cafe", { signalStrength: 0.6, security: WifiSecurityType.Open })
+            const corp = net("Corp", { signalStrength: 0.3, security: WifiSecurityType.Wpa2Eap })
+            wifiCard.networks = { values: [corp, cafe, net("", {}), office, net("Cafe", { signalStrength: 0.2 }), home] }
+            Networking.wifiEnabled = true
+            Networking.devices = { values: [wifiCard] } } },
+        { wait: 300, run: () => {
+            check("saved networks first, then by signal, each name once", rowTitles() === "Home|Office|Cafe|Corp", rowTitles())
+            check("what can be done with each", ["Home", "Office", "Cafe", "Corp"].map(n => rowOf(n).actions.join("+")).join(" ") === "connect+forget connect connect ",
+                  ["Home", "Office", "Cafe", "Corp"].map(n => rowOf(n).actions.join("+")).join(" "))
+            check("and what each is", rowOf("Home").status + "|" + rowOf("Office").status + "|" + rowOf("Corp").status === "Saved · WPA3 · 40%|Available · WPA · 90%|Enterprise · see Settings",
+                  rowOf("Home").status + "|" + rowOf("Office").status + "|" + rowOf("Corp").status)
+            keptRow = rowOf("Cafe")
+            home.signalStrength = 0.5 } },
+        { wait: 200, run: () => {
+            check("a signal that changes builds no row anew", rowOf("Cafe") === keptRow && rowOf("Home").status === "Saved · WPA3 · 50%", rowOf("Home").status)
+            clickItem(buttonOf("Office", "Connect")) } },
+        { wait: 600, run: () => {
+            check("a new network with a password asks for it first", networks.wifiPasswordDialogVisible && office.asked === "", office.asked)
+            networks.submitWifiPassword("short") } },
+        { wait: 100, run: () => {
+            check("a password that is too short is not sent", office.asked === "" && networks.wifiPasswordError.indexOf("8 characters") > 0, networks.wifiPasswordError)
+            networks.submitWifiPassword("wrong password") } },
+        { wait: 100, run: () => {
+            check("the password is sent", office.asked === "psk:wrong password" && networks.wifiPasswordSubmitting, office.asked)
+            office.connectionFailed(ConnectionFailReason.NoSecrets) } },
+        { wait: 100, run: () => {
+            check("a refused one is asked again", networks.wifiPasswordDialogVisible && !networks.wifiPasswordSubmitting && networks.wifiPasswordError === "Incorrect password. Try again.", networks.wifiPasswordError)
+            networks.submitWifiPassword("right password")
+            office.state = ConnectionState.Connecting } },
+        { wait: 100, run: () => {
+            check("connecting can be cancelled", rowOf("Office").actions.join() === "cancel", rowOf("Office").actions.join())
+            office.known = true
+            office.connected = true
+            office.state = ConnectionState.Connected } },
+        { wait: 700, run: () => {
+            check("connected: the question is gone and the network is first", !networks.modalDialogOpen && networks.pendingWifiNetwork === null && rowTitles() === "Office|Home|Cafe|Corp", rowTitles())
+            clickItem(buttonOf("Home", "Connect")) } },
+        { wait: 200, run: () => {
+            check("a saved network connects without a question", home.asked === "saved" && !networks.modalDialogOpen, home.asked)
+            home.connectionFailed(ConnectionFailReason.WifiNetworkLost) } },
+        { wait: 200, run: () => {
+            check("a failure is said in its row", rowOf("Home").failed && rowOf("Home").status.indexOf("no longer in range") > 0, rowOf("Home").status)
+            clickItem(buttonOf("Home", "Connect"))
+            home.connectionFailed(ConnectionFailReason.NoSecrets) } },
+        { wait: 600, run: () => {
+            check("a saved password that is refused is asked for", networks.wifiPasswordDialogVisible && networks.wifiPasswordError === "", networks.wifiPasswordError)
+            // The network goes out of reach while the question is open.
+            wifiCard.networks = { values: [office] }
+            networks.closeWifiPasswordDialog() } },
+        { wait: 600, run: () => {
+            check("a network that went away leaves no question", !networks.modalDialogOpen && rowTitles() === "Office", rowTitles())
+            Networking.devices = { values: [] }
+            Networking.wifiEnabled = false
+            centre.expandedSection = "" } },
+        { wait: 700, run: () => {
+            // ---- the volume by touchpad
+            const area = findWith(o => o.objectName === "levelArea" && o.enabled)
+            const at = area.mapToItem(null, area.width / 2, area.height / 2)
+            level = 0
+            let row = area
+            while (row.levelRequested === undefined)
+                row = row.parent
+            const start = row.level
+            row.levelRequested.connect(percent => { level = percent - start })
+            for (let i = 0; i < 5; i++)
+                HarnessCompositor.wheel(area.Window.window, at.x, at.y, 11)
+            check("a touchpad: five small steps are less than a step of the level", level === 0 && row.level > 10 && row.level < 90, level + " " + row.level)
+            HarnessCompositor.wheel(area.Window.window, at.x, at.y, 11)
+            check("the sixth makes it one", level === 1, level)
+            HarnessCompositor.wheel(area.Window.window, at.x, at.y, 120)
+            check("a notch of a wheel is two", level === 3, level)
+            ipc("island").close() } },
+
+        // ---- Keyboard & input
+        { wait: 700, run: () => {
+            ipc("island").toggle("input") } },
+        { wait: 600, run: () => { input.configuredLayouts = ["us", "id", "de", "fr", "es", "it", "tr"] } },
+        { wait: 300, run: () => {
+            const pages = findNamed("keyboardScroller")
+            check("many layouts: the page scrolls, so that Add stays in reach", pages.interactive && pages.contentHeight > pages.height, pages.contentHeight + " in " + pages.height)
+            inputPopup.layoutPickerOpen = true
+            inputPopup.layoutSearch = "ger"
+            inputPopup.emojiSearch = "cat"
+            ipc("island").close() } },
+        { wait: 700, run: () => ipc("island").toggle("input") },
+        { wait: 700, run: () => {
+            check("opened again it starts without the picker and the searches", !inputPopup.layoutPickerOpen && inputPopup.layoutSearch === "" && inputPopup.emojiSearch === "",
+                  inputPopup.layoutPickerOpen + inputPopup.layoutSearch + inputPopup.emojiSearch)
+            ipc("island").close()
+
+            // ---- a low screen: 1366 x 768 at 125 %
+            check("enough room: popups have their full size", island.calendarPopup.fit === 1 && island.controlCentrePopup.fit === 1, island.calendarPopup.fit)
+            island.screenHeight = 614
+            ipc("island").toggle("calendar") } },
+        { wait: 1200, run: () => {
+            const surface = island.surfaceInputRegion
+            check("a low screen: the Calendar fits", island.calendarPopup.fit < 1 && bottomOf(surface) <= 614 && bottomOf(surface) > 560, bottomOf(surface) + " " + island.calendarPopup.fit)
+            const calendar = has("openEditor", "dayItems")
+            check("all of it is inside, and it can be used", Math.abs(bottomOf(calendar) - bottomOf(surface)) < 21 && calendar.parent.parent.enabled, bottomOf(calendar) + " " + bottomOf(surface))
+            check("over the whole width", Math.abs(calendar.mapToItem(null, calendar.width, 0).x - calendar.mapToItem(null, 0, 0).x - surface.width) < 41,
+                  calendar.width * island.calendarPopup.fit + " in " + surface.width)
+            ipc("island").toggle("control-centre") } },
+        { wait: 1200, run: () => {
+            check("and so does the Control Centre", bottomOf(island.surfaceInputRegion) <= 614 && bottomOf(centre) <= bottomOf(island.surfaceInputRegion) + 1, bottomOf(centre) + " " + bottomOf(island.surfaceInputRegion))
+            check("the window is not higher than the screen needs", island.implicitHeight <= 640, island.implicitHeight)
+            ipc("island").close() } }
+    ]
+
+    property real level: 0
+
+    property int index: -1
+
+    Timer {
+        id: pump
+        onTriggered: stage.next()
+    }
+
+    function next() {
+        index++
+        if (index >= steps.length) {
+            console.log("CHECKS " + checks)
+            console.log("HARNESS_DONE")
+            if (shell)
+                shell.destroy()
+            finished()
+            return
+        }
+        steps[index].run()
+        pump.interval = index + 1 < steps.length ? steps[index + 1].wait : 300
+        pump.start()
+    }
+
+    Component.onCompleted: {
+        FakeSystem.reset()
+        FakePam.reset()
+        FakeSystem.passwdLine = "alex:x:1000:1000:Alex Morgan,,,:/home/alex:/bin/bash"
+        FakeSystem.handler = cmd => cmd[0] === "/bin/sh" && cmd[1] === "-lc" ? { hold: true } : null
+        const component = Qt.createComponent("project/shell.qml")
+        if (component.status !== Component.Ready) {
+            console.warn("shell.qml did not compile: " + component.errorString())
+        } else {
+            shell = component.createObject(null)
+        }
+        pump.interval = steps[0].wait
+        pump.start()
+    }
+}

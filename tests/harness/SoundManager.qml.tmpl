@@ -1,0 +1,394 @@
+import QtQuick
+import Quickshell.Io
+import Quickshell.Hyprland
+import "project/components/services"
+
+// Drives the REAL SoundManager (Ringtones, R63) with fake players: every
+// pw-play or paplay command is recorded, nothing is heard.
+Item {
+    id: stage
+    signal finished()
+
+    property real offset: 0
+    function now() { return Date.now() + stage.offset }
+
+    property int playerCode: 0
+    property bool fullscreenAtStart: false
+    property var plays: []
+
+    // holdPlays: players keep playing until stopped, like a long ringtone.
+    property bool holdPlays: false
+    // Plays whose command contains this fail, like a deleted file.
+    property string failMatch: ""
+
+    function handle(cmd) {
+        if (cmd[0] === "hyprctl")
+            return { code: 0, out: JSON.stringify({ fullscreen: stage.fullscreenAtStart ? 1 : 0 }) }
+        if (cmd[0] !== "pw-play" && cmd[0] !== "paplay")
+            return null
+        stage.plays = stage.plays.concat([cmd.join(" ")])
+        if (stage.failMatch !== "" && cmd.join(" ").indexOf(stage.failMatch) >= 0)
+            return { code: 1, err: "Failed to open file" }
+        if (stage.holdPlays)
+            return { hold: true }
+        return stage.playerCode === 0 ? { code: 0 } : { code: stage.playerCode, err: "Host is down" }
+    }
+
+    QtObject {
+        id: caps
+        property bool ready: true
+        property var available: ["pw-play", "paplay"]
+    }
+
+    property var prefs: ({ soundsEnabled: true, soundPack: "glass", soundVolume: 70, soundEventsJson: "{}", soundAppTonesJson: "{}",
+        soundUiClicks: false, soundDndMutes: true, soundQuietHours: false, soundQuietFrom: "22:00", soundQuietTo: "07:00",
+        soundQuietFullscreen: true, alarmRiseSeconds: 2, alarmRingMinutes: 1 })
+    function set(patch) { stage.prefs = Object.assign({}, stage.prefs, patch) }
+
+    // Made after the fake answers are in place, so its first hyprctl call is answered.
+    Loader { id: holder; active: false; sourceComponent: managerComponent }
+    Component {
+        id: managerComponent
+        SoundManager {
+            preferences: stage.prefs
+            capabilities: caps
+            fullscreen: watcher.item !== null && watcher.item.fullscreen
+            clock: () => stage.now()
+            onRingTimedOut: key => {
+                stage.timedOut = key
+                if (stage.ringsNext !== "")
+                    ring(stage.ringsNext, "alarm", "")
+            }
+        }
+    }
+    readonly property var m: holder.item
+
+    Loader { id: watcher; active: holder.active; sourceComponent: Item { FullscreenWatcher { id: inner; settleMs: 10 }
+        readonly property bool fullscreen: inner.fullscreen } }
+    property string timedOut: ""
+    property string ringsNext: ""
+
+    function last() { return stage.plays.length ? stage.plays[stage.plays.length - 1] : "" }
+    function volumeOf(line) { const v = /--volume=([0-9.]+)/.exec(line); return v ? Number(v[1]) : -1 }
+
+    function check(label, ok, detail) {
+        console.log("RESULT " + JSON.stringify({ label: label, ok: !!ok, detail: detail === undefined ? "" : String(detail) }))
+    }
+
+    property var ringPlays: []
+
+    readonly property var steps: [
+        { label: "start", run: () => {}, wait: 200, check: () => {
+            stage.check("at start the full-screen state is read once from hyprctl and udev is watched for USB devices",
+                FakeSystem.log.some(l => l === "hyprctl -j activewindow") && !m.fullscreen
+                && FakeSystem.udevProcs().length === 1 && FakeSystem.udevProcs()[0].command.join(" ") === "udevadm monitor --udev --subsystem-match=usb/usb_device",
+                FakeSystem.log.join(" / ")) } },
+
+        { label: "notification", run: () => { stage.plays = []; m.play("notification", "Mail") }, wait: 100, check: () => {
+            stage.check("a notification plays the pack's sound with pw-play at the set volume, nothing else runs",
+                stage.plays.length === 1 && /^pw-play --volume=0\.70 -- \/.*\/assets\/sounds\/glass\/notification\.ogg$/.test(stage.plays[0]),
+                stage.plays.join(" / ")) } },
+
+        { label: "dnd", run: () => { stage.plays = []; m.dnd = true; m.play("notification", "Mail") }, wait: 100, check: () => {
+            stage.check("Do Not Disturb keeps a notification quiet and says why",
+                stage.plays.length === 0 && m.lastReason === "Do Not Disturb", m.lastReason)
+            m.dnd = false } },
+
+        { label: "per app", run: () => {
+            stage.plays = []
+            stage.set({ soundPack: "wood", soundAppTonesJson: JSON.stringify({ Telegram: "pack:bubbles/message" }) })
+            m.play("notification", "telegram")
+            stage.offset += 200
+            m.play("notification", "Other")
+            m.play("notification", "Third") }, wait: 300, check: () => {
+            stage.check("an app with its own tone uses it, others use the chosen pack, and two at the same moment play once",
+                stage.plays.length === 2 && stage.plays[0].endsWith("/bubbles/message.ogg") && stage.plays[1].endsWith("/wood/notification.ogg"),
+                stage.plays.join(" / ")) } },
+
+        { label: "clicks", run: () => {
+            stage.plays = []
+            m.play("ui-click")
+            stage.set({ soundUiClicks: true })
+            m.play("ui-click")
+            m.play("ui-click") }, wait: 100, check: () => {
+            stage.check("interface taps are off until turned on, play at half volume, and two at once play once",
+                stage.plays.length === 1 && stage.volumeOf(stage.plays[0]) === 0.35 && stage.plays[0].endsWith("/click.ogg"),
+                stage.plays.join(" / ")) } },
+
+        { label: "fullscreen", run: () => {
+            stage.plays = []
+            stage.fullscreenAtStart = true
+            Hyprland.rawEvent({ name: "fullscreen", data: "1" })
+            m.play("screenshot")
+            m.play("timer") }, wait: 100, check: () => {
+            stage.check("while an app is full screen ordinary sounds stay quiet but a timer still rings (its default ringtone)",
+                m.fullscreen && stage.plays.length === 1 && stage.plays[0].endsWith("/ringtones/first-light.ogg") && m.lastReason === "",
+                stage.plays.join(" / "))
+            Hyprland.rawEvent({ name: "fullscreen", data: "0" }) } },
+
+        // R67: focus moving to a window that is not full screen (or the full-screen one closing) clears the flag.
+        { label: "fullscreen focus", run: () => {
+            stage.fullscreenAtStart = false
+            Hyprland.rawEvent({ name: "fullscreen", data: "1" })
+            Hyprland.rawEvent({ name: "activewindowv2", data: "5a1b2c" }) }, wait: 100, check: () => {
+            const afterFocus = m.fullscreen
+            Hyprland.rawEvent({ name: "fullscreen", data: "1" })
+            Hyprland.rawEvent({ name: "closewindow", data: "5a1b2c" })
+            stage.check("focus moving to a normal window ends the full-screen quiet", afterFocus === false, "still full screen") } },
+        { label: "fullscreen close", run: () => {}, wait: 100, check: () => {
+            stage.check("the full-screen window closing ends the full-screen quiet", m.fullscreen === false,
+                "after close: " + m.fullscreen) } },
+
+        { label: "preview", run: () => { stage.plays = []; m.dnd = true; m.preview("pack:aurora/alarm", "alarm"); m.preview("none", "alarm") }, wait: 100, check: () => {
+            stage.check("a preview in Settings plays even in Do Not Disturb; a silent tone plays nothing",
+                stage.plays.length === 1 && stage.plays[0].endsWith("/aurora/alarm.ogg"), stage.plays.join(" / "))
+            m.dnd = false } },
+
+        // R66: previews play one at a time and a long ringtone can be stopped.
+        { label: "ringtone preview", run: () => { stage.plays = []; stage.holdPlays = true; m.preview("ring:ember", "alarm") }, wait: 100, check: () => {
+            stage.check("a ringtone preview plays its long file and the page knows it plays",
+                stage.plays.length === 1 && stage.plays[0].endsWith("/ringtones/ember.ogg") && m.previewTone === "ring:ember"
+                && m.previewPlayers.filter(p => p.running).length === 1, stage.plays.join(" / ") + " " + m.previewTone) } },
+
+        { label: "second preview", run: () => { m.preview("alert:glint", "notification") }, wait: 150, check: () => {
+            stage.check("a new preview stops the one playing: only the new one plays",
+                stage.plays.length === 2 && stage.plays[1].endsWith("/alerts/glint.ogg") && m.previewTone === "alert:glint"
+                && m.previewPlayers.filter(p => p.running).length === 1, stage.plays.join(" / ") + " running " + m.previewPlayers.filter(p => p.running).length) } },
+
+        // R67: playing the same tone again (play, then pick the row) kept the sound but showed it as stopped.
+        { label: "same preview again", run: () => { m.preview("alert:glint", "notification") }, wait: 150, check: () => {
+            stage.check("previewing the same tone again keeps it marked as playing, so it can still be stopped",
+                m.previewTone === "alert:glint" && m.previewPlayers.filter(p => p.running).length === 1,
+                "tone '" + m.previewTone + "' running " + m.previewPlayers.filter(p => p.running).length) } },
+
+        { label: "stop preview", run: () => { m.stopPreview() }, wait: 150, check: () => {
+            stage.check("stopping a preview ends it, and nothing is marked as playing",
+                m.previewTone === "" && m.previewPlayers.every(p => !p.running), m.previewTone)
+            stage.holdPlays = false } },
+
+        { label: "default ringtone", run: () => { stage.plays = []; m.ring("alarm:a9", "alarm", "") }, wait: 300, check: () => {
+            stage.check("an alarm with no tone of its own rings the default ringtone, First Light",
+                stage.plays.length >= 1 && stage.plays[0].endsWith("/ringtones/first-light.ogg"), stage.plays.join(" / "))
+            m.stopRing("alarm:a9") } },
+
+        // R67: an alarm whose own file is gone rang in silence and restarted the player every 0.6 s.
+        { label: "missing alarm file", run: () => {
+            stage.plays = []
+            stage.failMatch = "/nope/"
+            m.ring("alarm:a8", "alarm", "file:/nope/gone.ogg") }, wait: 1500, check: () => {
+            stage.check("an alarm whose file is gone falls back to First Light and says the sound did not play",
+                stage.plays.length >= 2 && stage.plays[0].indexOf("/nope/gone.ogg") >= 0
+                && stage.plays[1].endsWith("/ringtones/first-light.ogg") && m.lastFailure.indexOf("did not play") >= 0,
+                stage.plays.join(" / ") + " | " + m.lastFailure)
+            m.stopRing("alarm:a8") } },
+
+        { label: "nothing plays", run: () => {
+            stage.plays = []
+            stage.failMatch = "pw-play"
+            m.ring("alarm:a7", "alarm", "") }, wait: 4000, check: () => {
+            stage.check("when no sound can play, the ring stops trying after three failures",
+                stage.plays.length === 3 && !m.ringing, stage.plays.length + " plays")
+            stage.failMatch = ""
+            m.lastFailure = "" } },
+
+        { label: "no ringtone for chats", run: () => {
+            stage.plays = []
+            stage.set({ soundEventsJson: JSON.stringify({ notification: { tone: "ring:ember" } }) })
+            m.play("notification", "Mail") }, wait: 150, check: () => {
+            stage.check("a long ringtone saved for notifications is not used: the pack's short sound plays",
+                stage.plays.length === 1 && /\/(glass|wood)\/notification\.ogg$/.test(stage.plays[0]), stage.plays.join(" / "))
+            stage.set({ soundEventsJson: "{}" }) } },
+
+        { label: "ring", run: () => { stage.plays = []; m.dnd = true; m.ring("alarm:a1", "alarm", "pack:bells/alarm") }, wait: 1600, check: () => {
+            stage.ringPlays = stage.plays.slice()
+            stage.check("an alarm rings through Do Not Disturb and repeats until stopped",
+                m.ringing && stage.plays.length >= 2 && stage.plays.every(p => p.endsWith("/bells/alarm.ogg")), stage.plays.join(" / ")) } },
+
+        { label: "rising", run: () => {}, wait: 2200, check: () => {
+            const first = stage.volumeOf(stage.plays[0]), lastV = stage.volumeOf(stage.last())
+            stage.check("the alarm starts soft (a fifth of the volume) and gets louder up to the set volume",
+                Math.abs(first - 0.14) < 0.011 && lastV > first && lastV <= 0.7, first + " -> " + lastV) } },
+
+        { label: "stop other", run: () => { m.stopRing("timer"); stage.plays = [] }, wait: 1000, check: () => {
+            stage.check("stopping a different ring leaves the alarm ringing", m.ringing && stage.plays.length >= 1, stage.plays.length) } },
+
+        { label: "stop", run: () => { m.stopRing("alarm:a1"); stage.plays = [] }, wait: 1200, check: () => {
+            stage.check("Stop ends the ring: nothing plays after it", !m.ringing && stage.plays.length === 0, stage.plays.join(" / "))
+            m.dnd = false } },
+
+        { label: "timeout", run: () => { stage.timedOut = ""; m.ring("timer", "timer", ""); stage.offset += 2 * 60000 }, wait: 1500, check: () => {
+            stage.check("a ring nobody answers stops by itself after the set minutes, and says so",
+                !m.ringing && stage.timedOut === "timer", stage.timedOut)
+            stage.offset = 0 } },
+
+        // R75: the next alarm, started as the first gave up, was stopped with it.
+        { label: "timeout, next", run: () => {
+            stage.plays = []
+            stage.ringsNext = "alarm:a2"
+            m.ring("alarm:a1", "alarm", "")
+            stage.offset += 2 * 60000 }, wait: 1800, check: () => {
+            stage.check("an alarm that waited for one nobody answered rings", stage.timedOut === "alarm:a1" && m.ringKey === "alarm:a2" && stage.plays.length >= 2,
+                stage.timedOut + " " + m.ringKey + " " + stage.plays.length)
+            stage.ringsNext = ""
+            m.stopRing("alarm:a2")
+            stage.offset = 0 } },
+
+        { label: "own tone", run: () => { stage.plays = []; stage.set({ soundEventsJson: JSON.stringify({ alarm: { tone: "none" } }) }) }, wait: 700, check: () => {
+            const none = m.ring("alarm:a3", "alarm", "")
+            const own = m.ring("alarm:a3", "alarm", "pack:bells/alarm")
+            stage.check("an alarm with a tone of its own rings when the others are silent", !none && own && stage.last().endsWith("/bells/alarm.ogg"), none + " " + own + " " + stage.last())
+            m.stopRing("alarm:a3") } },
+
+        // R75: a reminder's long ringtone could not be stopped.
+        { label: "reminder", run: () => {
+            stage.plays = []
+            stage.set({ soundEventsJson: JSON.stringify({ reminder: { tone: "ring:ember" } }) })
+            m.ringForReminder() }, wait: 1600, check: () => {
+            stage.check("a reminder's ringtone plays once", stage.plays.length === 1 && stage.plays[0].endsWith("/ringtones/ember.ogg") && !m.ringing, stage.plays.join(" / ")) } },
+        { label: "reminder answered", run: () => { stage.plays = []; stage.holdPlays = true; m.ringForReminder() }, wait: 100, check: () => {
+            const was = m.ringing && m.ringProcess.running
+            m.stopRing("reminder")
+            stage.check("... and stops as it is answered", was && !m.ringing, was + " " + m.ringing) } },
+        { label: "reminder, alarm", run: () => { m.ring("alarm:a4", "alarm", ""); m.ringForReminder() }, wait: 100, check: () => {
+            stage.check("... and leaves an alarm its place", m.ringKey === "alarm:a4", m.ringKey)
+            m.stopRing("alarm:a4")
+            stage.holdPlays = false
+            stage.set({ soundEventsJson: "{}" }) } },
+
+        { label: "usb", run: () => {
+            stage.plays = []
+            FakeSystem.emitBacklight("UDEV  [10.5] add      /devices/pci0000:00/usb1/1-2 (usb)")
+            stage.offset += 500
+            FakeSystem.emitBacklight("UDEV  [11.5] remove   /devices/pci0000:00/usb1/1-2 (usb)") }, wait: 100, check: () => {
+            stage.check("udev's USB plug and unplug lines play the connected and removed sounds",
+                stage.plays.length === 2 && stage.plays[0].endsWith("/device-added.ogg") && stage.plays[1].endsWith("/device-removed.ogg"),
+                stage.plays.join(" / ")) } },
+
+        { label: "usb off", run: () => {
+            stage.set({ soundEventsJson: JSON.stringify({ "device-added": { on: false }, "device-removed": { on: false } }) }) }, wait: 100, check: () => {
+            stage.check("with both device sounds off, the udev watcher stops (nothing left running)",
+                FakeSystem.udevProcs().length === 0 && !m.usbEvents.running, FakeSystem.udevProcs().length)
+            stage.set({ soundEventsJson: "{}" }) } },
+
+        { label: "paplay", run: () => { stage.plays = []; caps.available = ["paplay"]; m.play("lock") }, wait: 100, check: () => {
+            stage.check("without pw-play it uses paplay, with its own volume scale",
+                stage.plays.length === 1 && /^paplay --volume=45875 -- \/.*\/wood\/lock\.ogg$/.test(stage.plays[0]), stage.plays.join(" / ")) } },
+
+        { label: "failure", run: () => { stage.playerCode = 1; m.play("unlock") }, wait: 200, check: () => {
+            stage.check("a player that fails is shown as a problem with its own words",
+                m.problem.indexOf("A sound did not play: Host is down") === 0, m.problem)
+            stage.playerCode = 0 } },
+
+        { label: "no player", run: () => { stage.plays = []; caps.available = []; m.play("unlock") }, wait: 100, check: () => {
+            stage.check("with no player nothing runs and the problem names what to install",
+                stage.plays.length === 0 && m.problem.indexOf("No sound player found") === 0, m.problem) } },
+
+        { label: "off", run: () => { caps.available = ["pw-play"]; stage.set({ soundsEnabled: false }); m.play("notification") }, wait: 100, check: () => {
+            stage.check("with sounds off nothing plays, alarms included",
+                stage.plays.length === 0 && !m.ring("x", "alarm", "") && m.lastReason === "sounds are off", m.lastReason) } },
+
+        // ---- which event makes which sound (SoundEvents)
+        { label: "early", run: () => {
+            events.popupOpen = true
+            powerNow.runningOnBattery = true
+            levelsNow.volume = 40
+            updatesNow.attention = true }, check: () => {
+            stage.check("what is read at the start makes no sound, and taps are off", ear.heard.length === 0, ear.heard.join()) } },
+
+        { label: "armed", run: () => {
+            ear.armed = true
+            mail.arrived("Mail")
+            reminded.alerted()
+            automationNow.batteryLow()
+            togglesNow.screenshotTaken()
+            powerNow.runningOnBattery = false
+            powerNow.runningOnBattery = true
+            updatesNow.attention = false
+            updatesNow.attention = true
+            events.tapsWanted = true
+            events.popupOpen = false }, check: () => {
+            stage.check("each event makes its sound",
+                ear.heard.join() === "notification Mail,ring reminder,battery-low,screenshot,charger-on,charger-off,update-ready,ui-click", ear.heard.join()) } },
+
+        { label: "lock", run: () => {
+            ear.heard = []
+            for (const phase of ["locking", "locked", "unlocking", "unlocked"])
+                lockNow.phase = phase
+            lockNow.failures = 1
+            lockNow.failures = 0 }, check: () => {
+            stage.check("a lock, an unlock and a wrong password", ear.heard.join() === "stop reminder,lock,unlock,wrong-password", ear.heard.join()) } },
+
+        { label: "reminder over", run: () => { ear.heard = []; reminded.alertClosed(); mail.bannerPutAway() }, check: () => {
+            stage.check("a reminder that is answered, or whose banner is closed by hand, is quiet", ear.heard.join() === "stop reminder,stop reminder", ear.heard.join()) } },
+
+        { label: "volume", run: () => {
+            ear.heard = []
+            levelsNow.volume = 50
+            levelsNow.volumeFromSwitch = true
+            levelsNow.volume = 20
+            levelsNow.volumeFromSwitch = false
+            levelsNow.volume = 25
+            levelsNow.monitoring = false
+            levelsNow.monitoring = true
+            levelsNow.volume = 60 }, check: () => {
+            stage.check("the volume ticks for a change of the user's: not for a new device, not for the first read",
+                ear.heard.join() === "volume,volume", ear.heard.join()) } }
+    ]
+
+    QtObject {
+        id: ear
+        property bool armed: false
+        property var heard: []
+        function play(event, app) { heard = heard.concat([app ? event + " " + app : event]) }
+        function ringForReminder() { heard = heard.concat(["ring reminder"]) }
+        function stopRing(key) { heard = heard.concat(["stop " + key]) }
+    }
+    QtObject { id: mail; signal arrived(string app); signal bannerPutAway() }
+    QtObject { id: reminded; signal alerted(); signal alertClosed() }
+    QtObject { id: powerNow; property bool batteryAvailable: true; property bool runningOnBattery: false }
+    QtObject { id: automationNow; signal batteryLow() }
+    QtObject { id: togglesNow; signal screenshotTaken() }
+    QtObject { id: lockNow; property string phase: "unlocked"; property int failures: 0 }
+    QtObject { id: levelsNow; property int volume: -1; property bool monitoring: true; property bool volumeFromSwitch: false }
+    QtObject { id: updatesNow; property bool attention: false }
+
+    SoundEvents {
+        id: events
+
+        sounds: ear
+        notifications: mail
+        reminders: reminded
+        power: powerNow
+        automation: automationNow
+        toggles: togglesNow
+        lockScreen: lockNow
+        levels: levelsNow
+        updates: updatesNow
+    }
+
+    property int index: -1
+    property bool phaseCheck: false
+
+    Timer { id: pump; interval: 40; onTriggered: stage.advance() }
+
+    function advance() {
+        const step = steps[index]
+        if (!phaseCheck) {
+            try { if (step.run) step.run() } catch (e) { check(step.label, false, "run threw: " + e) }
+            if (step.check) { phaseCheck = true; pump.interval = step.wait || 40; pump.start(); return }
+        } else {
+            try { step.check() } catch (e) { check(step.label, false, "check threw: " + e) }
+            phaseCheck = false
+        }
+        next()
+    }
+
+    function next() {
+        index++
+        pump.interval = 40
+        if (index >= steps.length) { console.log("HARNESS_DONE"); finished(); return }
+        pump.start()
+    }
+
+    Component.onCompleted: { FakeSystem.reset(); FakeSystem.udevAvailable = true; FakeSystem.handler = stage.handle; holder.active = true; Qt.callLater(next) }
+}

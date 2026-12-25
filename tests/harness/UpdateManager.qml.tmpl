@@ -1,0 +1,172 @@
+import QtQuick
+import Quickshell.Io
+import Quickshell.Hyprland
+import "project/components/services"
+
+// Drives the REAL UpdateManager (Settings > Updates) with a fake
+// dynoshell-update and a fake `hyprctl -j activewindow` (R54).
+Item {
+    id: stage
+    signal finished()
+
+    QtObject {
+        id: prefs
+        property string updateChannel: "stable"
+        property bool updateAutoCheck: true
+    }
+
+    // What the fake updater answers, and every call it got.
+    property var answer: ({})
+    property var calls: []
+    property bool full: false
+    property bool broken: false
+
+    function json(extra) {
+        const base = { channel: "stable", current: { version: "0.4.0", commit: "" }, checkedAt: 0,
+                       available: null, prepared: null, installAtLogin: false, problem: "",
+                       result: "", history: [], pending: false }
+        return JSON.stringify(Object.assign(base, extra || {}))
+    }
+
+    function handle(cmd) {
+        if (cmd[0] === "fake-update") {
+            const args = cmd.slice(1)
+            stage.calls = stage.calls.concat([args.join(" ")])
+            if (stage.broken)
+                return { code: 1, out: "", err: "Traceback\nOSError: no space left" }
+            if (args[0] === "--confirm")
+                stage.answer = Object.assign({}, stage.answer, { pending: false, result: "started-fine" })
+            if (args[0] === "--channel")
+                stage.answer = Object.assign({}, stage.answer, { checkedAt: Date.now() / 1000, result: "up-to-date" })
+            return { code: 0, out: stage.json(stage.answer) + "\n" }
+        }
+        if (cmd[0] === "hyprctl" && cmd[2] === "activewindow")
+            return { code: 0, out: JSON.stringify({ fullscreen: stage.full ? 2 : 0 }) }
+        return null
+    }
+
+    Loader { id: holder; active: false; sourceComponent: managerComponent }
+    Component {
+        id: managerComponent
+        UpdateManager {
+            preferences: prefs
+            program: ["fake-update"]
+            fullscreen: watcher.fullscreen
+            startDelay: 50
+            startedFineDelay: 50
+        }
+    }
+    readonly property var m: holder.item
+
+    FullscreenWatcher { id: watcher; settleMs: 20 }
+
+    function fresh(answer) {
+        holder.active = false
+        stage.answer = answer
+        stage.calls = []
+        FakeSystem.log = []
+        holder.active = true
+    }
+    function execs() { return FakeSystem.log.filter(l => l.indexOf("exec:fake-update") === 0) }
+
+    function check(label, ok, detail) {
+        console.log("RESULT " + JSON.stringify({ label: label, ok: !!ok, detail: detail === undefined ? "" : String(detail) }))
+    }
+
+    readonly property var ready: ({ available: { version: "0.5.0", commit: "", channel: "stable", notes: "- Faster" },
+                                    prepared: { version: "0.5.0", commit: "", selfTest: "passed" } })
+
+    readonly property var steps: [
+        { label: "start, never checked", run: () => { stage.fresh({}) }, wait: 400, check: () => {
+            stage.check("at start it asks the status, then runs the daily check once (never checked before)",
+                stage.calls.join("|") === "--status --json|--channel stable --auto --json", stage.calls.join("|"))
+            stage.check("after the check the next one is planned a day later", m.busy === "" && m.status.result === "up-to-date", m.status.result) } },
+
+        { label: "start, checked recently", run: () => { stage.fresh({ checkedAt: Date.now() / 1000 - 3600 }) }, wait: 400, check: () => {
+            stage.check("checked an hour ago: only the status is asked, no network check", stage.calls.join("|") === "--status --json", stage.calls.join("|")) } },
+
+        { label: "start after an update", run: () => { stage.fresh({ pending: true, checkedAt: Date.now() / 1000 - 3600 }) }, wait: 400, check: () => {
+            stage.check("just after an update the shell reports \"started fine\" once",
+                stage.calls.join("|") === "--status --json|--confirm --json" && !m.status.pending, stage.calls.join("|")) } },
+
+        { label: "auto off", run: () => { prefs.updateAutoCheck = false; stage.fresh({}) }, wait: 400, check: () => {
+            stage.check("with Check once a day off nothing goes to the network", stage.calls.join("|") === "--status --json", stage.calls.join("|"))
+            prefs.updateAutoCheck = true } },
+
+        { label: "ready", run: () => { stage.fresh(Object.assign({ checkedAt: Date.now() / 1000 - 60 }, stage.ready)) }, wait: 400, check: () => {
+            stage.check("a downloaded and tested update shows the dot, nothing is installed by itself",
+                m.attention && m.status.ready && stage.execs().length === 0, JSON.stringify(stage.execs())) } },
+
+        { label: "update while locked", run: () => { m.locked = true; m.installNow("now") }, wait: 300, check: () => {
+            stage.check("Update now while locked waits", m.restartWaiting && stage.execs().length === 0, m.restartBlock) } },
+
+        { label: "unlock", run: () => { m.locked = false }, wait: 300, check: () => {
+            stage.check("after unlocking the update runs once, detached",
+                stage.execs().length === 1 && stage.execs()[0] === "exec:fake-update --apply --restart now --json" && !m.restartWaiting && m.busy === "install",
+                JSON.stringify(stage.execs())) } },
+
+        { label: "full screen", run: () => { stage.fresh(Object.assign({ checkedAt: Date.now() / 1000 - 60 }, stage.ready)); stage.full = true; Hyprland.rawEvent({ name: "activewindowv2", data: "5a" }) }, wait: 400, check: () => {} },
+        { label: "full screen 2", run: () => { m.installNow("now") }, wait: 300, check: () => {
+            stage.check("Update now with a full-screen app waits", m.restartWaiting && m.fullscreen && stage.execs().length === 0, m.restartBlock) } },
+        { label: "full screen ends", run: () => { stage.full = false; Hyprland.rawEvent({ name: "fullscreen", data: "0" }) }, wait: 300, check: () => {
+            stage.check("leaving full screen runs the update", stage.execs().length === 1 && !m.restartWaiting, JSON.stringify(stage.execs())) } },
+
+        // R75: Hyprland sends no `fullscreen` event for these; the update waited for ever.
+        { label: "full screen closes", run: () => { stage.fresh(Object.assign({ checkedAt: Date.now() / 1000 - 60 }, stage.ready)); stage.full = true; Hyprland.rawEvent({ name: "fullscreen", data: "1" }) }, wait: 400,
+          check: () => { m.installNow("now"); stage.check("R75: it waits again", m.restartWaiting && stage.execs().length === 0, m.restartBlock) } },
+        { label: "full screen closes 2", run: () => { stage.full = false; FakeSystem.log = []; Hyprland.rawEvent({ name: "closewindow", data: "5a" }); Hyprland.rawEvent({ name: "activewindowv2", data: "5b" }) }, wait: 300, check: () => {
+            stage.check("R75: the full-screen window closing runs the update too, with one question to Hyprland",
+                stage.execs().length === 1 && !m.restartWaiting && FakeSystem.log.filter(l => l === "hyprctl -j activewindow").length === 1, FakeSystem.log.join(" / ")) } },
+
+        { label: "at next login", run: () => { stage.fresh(Object.assign({ checkedAt: Date.now() / 1000 - 60 }, stage.ready)) }, wait: 400, check: () => {} },
+        { label: "at next login 2", run: () => { stage.calls = []; m.installNow("login") }, wait: 300, check: () => {
+            stage.check("At next login only records the wish", stage.calls.join("|") === "--apply --restart login --json" && stage.execs().length === 0, stage.calls.join("|")) } },
+        { label: "not at next login", run: () => { stage.fresh(Object.assign({ checkedAt: Date.now() / 1000 - 60 }, stage.ready)) }, wait: 400, check: () => { stage.calls = []; m.cancelAtLogin() } },
+        { label: "not at next login 2", run: () => {}, wait: 300, check: () => {
+            stage.check("R75: ... and the wish can be taken back", stage.calls.join("|") === "--apply --restart never --json" && stage.execs().length === 0 && m.busy === "", stage.calls.join("|")) } },
+        { label: "login", run: () => { stage.fresh(Object.assign({ checkedAt: Date.now() / 1000 - 60, installAtLogin: true }, stage.ready)) }, wait: 500, check: () => {
+            stage.check("at the next start the waiting update is installed",
+                stage.execs().length === 1 && stage.execs()[0] === "exec:fake-update --apply --restart now --json", JSON.stringify(stage.execs())) } },
+
+        { label: "go back", run: () => { stage.fresh({ checkedAt: Date.now() / 1000 - 60, history: [{ version: "0.3.0", commit: "" }] }) }, wait: 400, check: () => {} },
+        { label: "go back 2", run: () => { m.goBack(2); m.goBack(1) }, wait: 200, check: () => {
+            stage.check("Go back runs only for a listed version, detached",
+                stage.execs().length === 1 && stage.execs()[0] === "exec:fake-update --rollback 1 --json" && m.busy === "rollback", JSON.stringify(stage.execs())) } },
+
+        { label: "another channel", run: () => { stage.fresh(Object.assign({ checkedAt: Date.now() / 1000 - 60 }, stage.ready)) }, wait: 400, check: () => { stage.calls = [] } },
+        { label: "another channel 2", run: () => { prefs.updateChannel = "main"; prefs.updateChannel = "stable"; prefs.updateChannel = "main" }, wait: 400, check: () => {
+            stage.check("R75: another channel is looked at at once, the last one chosen, never two at a time",
+                stage.calls.length >= 1 && stage.calls.length <= 2 && stage.calls[stage.calls.length - 1] === "--channel main --json" && m.busy === "" && !m.channelChanged, stage.calls.join("|"))
+            prefs.updateChannel = "stable" } },
+
+        { label: "broken", run: () => { stage.broken = true; stage.fresh({}) }, wait: 400, check: () => {
+            stage.check("an updater that fails is shown, not hidden", m.error.indexOf("no space left") >= 0 && m.busy === "", m.error)
+            stage.broken = false } }
+    ]
+
+    property int index: -1
+    property bool phaseCheck: false
+
+    Timer { id: pump; interval: 40; onTriggered: stage.advance() }
+
+    function advance() {
+        const step = steps[index]
+        if (!phaseCheck) {
+            try { if (step.run) step.run() } catch (e) { check(step.label, false, "run threw: " + e) }
+            if (step.check) { phaseCheck = true; pump.interval = step.wait || 40; pump.start(); return }
+        } else {
+            try { step.check() } catch (e) { check(step.label, false, "check threw: " + e) }
+            phaseCheck = false
+        }
+        next()
+    }
+
+    function next() {
+        index++
+        pump.interval = 40
+        if (index >= steps.length) { console.log("HARNESS_DONE"); finished(); return }
+        pump.start()
+    }
+
+    Component.onCompleted: { FakeSystem.reset(); FakeSystem.handler = stage.handle; Qt.callLater(next) }
+}

@@ -1,0 +1,136 @@
+[
+    {
+        "name": "general:border_size",
+        "description": "size of the border around windows",
+        "default": 1,
+        "current": 3,
+        "min": 0,
+        "max": 20,
+        "map": null
+    },
+    {
+        "name": "general:gaps_in",
+        "description": "gaps between windows",
+        "default": "5 5 5 5",
+        "current": "7 7 7 7",
+        "min": null,
+        "max": null
+    },
+    {
+        "name": "general:gaps_out",
+        "description": "gaps between windows and monitor edges",
+        "default": "20 20 20 20",
+        "current": "18 18 18 18",
+        "min": null,
+        "max": null
+    },
+    {
+        "name": "general:col.active_border",
+        "description": "border color for the active window",
+        "default": "ffffffff 0deg",
+        "current": "ffffffff 0deg"
+    },
+    {
+        "name": "general:layout",
+        "description": "which layout to use. [dwindle/master/scrolling/monocle/lua:<name>]",
+        "default": "dwindle",
+        "current": "dwindle"
+    },
+    {
+        "name": "general:snap:enabled",
+        "description": "enable snapping for floating windows",
+        "default": false,
+        "current": false
+    },
+    {
+        "name": "decoration:rounding",
+        "description": "rounded corners' radius (in layout px)",
+        "default": 0,
+        "current": 33,
+        "min": 0,
+        "max": 100,
+        "map": null
+    },
+    {
+        "name": "decoration:rounding_power",
+        "description": "rounding power of corners (2 is a circle)",
+        "default": 2,
+        "current": 2,
+        "min": 1,
+        "max": 10
+    },
+    {
+        "name": "decoration:shadow:enabled",
+        "description": "enable drop shadows on windows",
+        "default": true,
+        "current": false
+    },
+    {
+        "name": "decoration:shadow:color",
+        "description": "shadow's color. Alpha dictates shadow's opacity.",
+        "default": "ee1a1a1a 0deg",
+        "current": "ee1a1a1a 0deg"
+    },
+    {
+        "name": "decoration:shadow:offset",
+        "description": "shadow's rendering offset.",
+        "default": [0, 0],
+        "current": [0, 0]
+    },
+    {
+        "name": "decoration:dim_inactive",
+        "description": "enables dimming of inactive windows",
+        "default": false,
+        "current": false
+    },
+    {
+        "name": "decoration:blur:enabled",
+        "description": "enable window background blur",
+        "default": true,
+        "current": false
+    },
+    {
+        "name": "decoration:blur:variant",
+        "description": "set the blur variant. Blur variants enhance regular blur, but may increase GPU and CPU usage, significantly so if they are animated.",
+        "default": 0,
+        "current": 0,
+        "min": 0,
+        "max": 10,
+        "map": [{ "haze": 10 },{ "acrylic": 8 },{ "prism": 6 },{ "water": 4 },{ "aurora": 9 },{ "drops": 3 },{ "heat_shimmer": 7 },{ "fluid_jar": 5 },{ "ripple": 2 },{ "frost": 1 },{ "kawase": 0 }]
+    },
+    {
+        "name": "decoration:blur:acrylic:tint",
+        "description": "acrylic tint color. Alpha controls optical absorption.",
+        "default": "14eef5ff",
+        "current": "14eef5ff"
+    },
+    {
+        "name": "misc:swallow_regex",
+        "description": "The class regex to be used for windows that should be swallowed.",
+        "default": "[[EMPTY]]",
+        "current": "^(foo\.bar)$"
+    },
+    {
+        "name": "misc:swallow_exception_regex",
+        "description": "The title regex to be used for windows that should not be swallowed.",
+        "default": "[[EMPTY]]",
+        "current": "[[EMPTY]]"
+    },
+    {
+        "name": "binds:workspace_back_and_forth",
+        "description": "An attempt to switch to the currently focused workspace will instead switch to the previous workspace.",
+        "default": 0,
+        "current": 0,
+        "min": 0,
+        "max": 2,
+        "map": [{ "per_monitor": 2 },{ "all_monitors": 1 },{ "disabled": 0 }]
+    },
+    {
+        "name": "master:mfact",
+        "description": "the size as a percentage of the master window.",
+        "default": 0.55,
+        "current": 0.55,
+        "min": 0,
+        "max": 1
+    }
+]

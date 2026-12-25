@@ -1,0 +1,109 @@
+import QtQuick
+import Quickshell.Hyprland
+import "project/components/services"
+
+// Drives the REAL WorkspaceManager against a stand-in Hyprland singleton
+// (stubs/Quickshell/Hyprland): workspaces with windows, the focused one, and
+// switching.
+Item {
+    id: stage
+    signal finished()
+
+    Component {
+        id: wsFactory
+        QtObject {
+            property int id: 0
+            property string name: ""
+            property var toplevels: ({ values: [] })
+            property int activations: 0
+            function activate() { activations++ }
+        }
+    }
+
+    Component { id: managerComponent; WorkspaceManager { badgeDuration: 150 } }
+
+    property var mgr: null
+    property var ws: ({})
+
+    function make(id, windows) {
+        const w = wsFactory.createObject(stage, { id: id, name: String(id) })
+        w.toplevels = { values: new Array(windows).fill({}) }
+        ws[id] = w
+        return w
+    }
+
+    function check(label, ok, detail) {
+        console.log("RESULT " + JSON.stringify({ label: label, ok: !!ok, detail: detail === undefined ? "" : String(detail) }))
+    }
+
+    function ids() { return mgr.items.map(i => (i.active ? "[" + i.label + "]" : i.label)).join(" ") }
+
+    readonly property var steps: [
+        { label: "only workspaces with windows are listed, the focused one is active; no badge at start", run: () => {
+            Hyprland.workspaces = { values: [make(1, 2), make(2, 0), make(3, 1), make(-98, 3)] }
+            Hyprland.focusedWorkspace = ws[1]
+            stage.mgr = managerComponent.createObject(stage, {})
+        }, check: () => {
+            stage.check("only workspaces with windows are listed, the focused one is active; no badge at start",
+                ids() === "[1] 3" && mgr.shown && mgr.badge === "", ids() + "/" + mgr.badge) } },
+        { label: "a switch shows the badge with the number", run: () => {
+            Hyprland.focusedWorkspace = ws[3]
+        }, check: () => {
+            stage.check("a switch shows the badge with the number", mgr.badge === "3" && ids() === "1 [3]", mgr.badge + "/" + ids()) } },
+        { label: "the badge goes after a moment", run: () => {}, wait: 300, check: () => {
+            stage.check("the badge goes after a moment", mgr.badge === "", mgr.badge) } },
+        { label: "an empty focused workspace is not listed (badge still shown)", run: () => {
+            Hyprland.focusedWorkspace = ws[2]
+        }, check: () => {
+            stage.check("an empty focused workspace is not listed (badge still shown)",
+                ids() === "1 3" && mgr.badge === "2" && mgr.shown, ids() + "/" + mgr.badge) } },
+        { label: "a window closing leaves one workspace: the indicator hides", run: () => {
+            ws[3].toplevels = { values: [] }
+        }, check: () => {
+            stage.check("a window closing leaves one workspace: the indicator hides", ids() === "1" && !mgr.shown, ids()) } },
+        { label: "a new window brings it back", run: () => {
+            ws[2].toplevels = { values: [{}] }
+        }, check: () => {
+            stage.check("a new window brings it back", ids() === "1 [2]" && mgr.shown, ids()) } },
+        { label: "a special workspace gives no badge", run: () => {
+            Hyprland.focusedWorkspace = null
+        }, wait: 300, check: () => {
+            const before = mgr.badge
+            Hyprland.focusedWorkspace = ws[-98]
+            stage.check("a special workspace gives no badge", before === "" && mgr.badge === "", before + "/" + mgr.badge) } },
+        { label: "clicking a workspace activates it; an unknown one is refused", run: () => {}, check: () => {
+            const ok = mgr.activate(3), bad = mgr.activate(42)
+            stage.check("clicking a workspace activates it; an unknown one is refused",
+                ok && !bad && ws[3].activations === 1, ok + "/" + bad + "/" + ws[3].activations) } },
+    ]
+
+    property int index: -1
+    property bool phaseCheck: false
+
+    Timer {
+        id: pump
+        interval: 40
+        onTriggered: stage.advance()
+    }
+
+    function advance() {
+        const step = steps[index]
+        if (!phaseCheck) {
+            try { if (step.run) step.run() } catch (e) { check(step.label, false, "run threw: " + e) }
+            if (step.check) { phaseCheck = true; pump.interval = step.wait || 40; pump.start(); return }
+        } else {
+            try { step.check() } catch (e) { check(step.label, false, "check threw: " + e) }
+            phaseCheck = false
+        }
+        next()
+    }
+
+    function next() {
+        index++
+        pump.interval = 40
+        if (index >= steps.length) { console.log("HARNESS_DONE"); finished(); return }
+        pump.start()
+    }
+
+    Component.onCompleted: Qt.callLater(next)
+}

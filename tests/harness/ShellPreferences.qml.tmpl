@@ -1,0 +1,120 @@
+import QtQuick
+import Quickshell.Io
+import Quickshell.Services.Pam
+import Quickshell.Hyprland
+
+// Starts the REAL shell.qml on a computer where settings are stored already
+// (R75): what Hyprland is told at the start is what the person chose, said
+// once. Then with a settings file that is damaged: nothing is overwritten.
+Item {
+    id: stage
+
+    signal finished()
+
+    property var shell: null
+    property int checks: 0
+
+    readonly property string directory: "/tmp/.config/dynoshell"
+
+    function check(label, ok, detail) {
+        checks++
+        console.log("RESULT " + JSON.stringify({ label: label, ok: !!ok, detail: String(detail) }))
+    }
+
+    function screens() {
+        return [
+            { id: 0, name: "eDP-1", description: "BOE", make: "BOE", model: "x", width: 1920, height: 1200, refreshRate: 60, x: 0, y: 0, scale: 1.25,
+              transform: 0, vrr: false, disabled: false, currentFormat: "XRGB8888", mirrorOf: "none", availableModes: ["1920x1200@60.00Hz"] },
+            { id: 1, name: "DP-1", description: "Dell", make: "Dell", model: "y", width: 2560, height: 1440, refreshRate: 143.97, x: 1536, y: 0, scale: 1,
+              transform: 0, vrr: false, disabled: false, currentFormat: "XRGB8888", mirrorOf: "none", availableModes: ["2560x1440@143.97Hz"] }
+        ]
+    }
+
+    function begin(files) {
+        FakeSystem.reset()
+        FakePam.reset()
+        FakeSystem.hyprMonitors = stage.screens()
+        const all = {}
+        for (const name in files)
+            all[stage.directory + "/" + name] = files[name]
+        FakeSystem.files = all
+        FakeSystem.disk = all
+        const component = Qt.createComponent("project/shell.qml")
+        if (component.status !== Component.Ready)
+            console.warn("shell.qml did not compile: " + component.errorString())
+        else
+            shell = component.createObject(null)
+    }
+
+    function end() {
+        if (shell)
+            shell.destroy()
+        shell = null
+    }
+
+    function file(name) { return FakeSystem.files[stage.directory + "/" + name] || "" }
+    function told(text) { return FakeSystem.hyprEvals.filter(l => l.indexOf(text) >= 0) }
+
+    readonly property string stored: JSON.stringify({ schemaVersion: 2,
+        displaySettingsJson: '{"DP-1":{"scale":1.5}}', inputOptionsJson: '{"gapsIn":11}', keybindingsJson: '{"spotlight":"SUPER+space"}', titleBarsJson: '{}' })
+    readonly property string broken: '{ "schemaVersion": 2, "soundVolume": 12,'
+    readonly property string keys: '-- the shortcuts from before\nDYNOSHELL_KEYS = true\n'
+
+    readonly property var steps: [
+        { wait: 10, run: () => stage.begin({ "settings.json": stage.stored }) },
+        { wait: 2500, run: () => {
+            check("Hyprland is not reloaded at a start", FakeSystem.hyprReloads === 0, FakeSystem.hyprReloads)
+            const screens = told("hl.monitor(")
+            check("the display is set once, with the mode it has", screens.length === 1 && screens[0].indexOf('mode = "2560x1440@143.97"') > 0 && screens[0].indexOf('scale = "1.5"') > 0, screens.join(" | "))
+            check("the options are sent once", told("gaps_in = 11").length === 1, told("hl.config").join(" | "))
+            check("the shortcut is bound once", (FakeSystem.hyprBinds["SUPER + space"] || []).length === 1, JSON.stringify(FakeSystem.hyprBinds))
+            check("the files for Hyprland hold what is stored", file("monitors.lua").indexOf('scale = "1.5"') > 0 && file("input-options.lua").indexOf("gaps_in = 11") > 0
+                  && file("keybinds.lua").indexOf("SUPER + space") > 0, file("monitors.lua"))
+            check("what is stored is still there", JSON.parse(file("settings.json")).displaySettingsJson === '{"DP-1":{"scale":1.5}}', file("settings.json").slice(0, 200))
+            stage.end()
+        } },
+
+        { wait: 300, run: () => stage.begin({ "settings.json": stage.broken, "keybinds.lua": stage.keys, "monitors.lua": "-- screens from before\n", "input-options.lua": "-- options from before\n" }) },
+        { wait: 2500, run: () => {
+            check("a damaged settings file is left as it is", file("settings.json") === stage.broken, file("settings.json").slice(0, 200))
+            check("... and so are the files for Hyprland", file("keybinds.lua") === stage.keys && file("monitors.lua") === "-- screens from before\n" && file("input-options.lua") === "-- options from before\n",
+                  file("keybinds.lua"))
+            check("... nothing is taken from Hyprland", told("hl.unbind").length === 0 && told("free(").length === 0 && FakeSystem.hyprReloads === 0, FakeSystem.hyprEvals.join(" | "))
+            check("... a copy is made", FakeSystem.log.some(l => l.indexOf(".bak") > 0), FakeSystem.log.slice(0, 20).join(" | "))
+            stage.end()
+        } },
+
+        { wait: 300, run: () => stage.begin({ "settings.json": "" }) },
+        { wait: 2500, run: () => {
+            let stored = {}
+            try { stored = JSON.parse(file("settings.json")) } catch (e) { }
+            check("an empty settings file is filled with the defaults", stored.soundVolume === 70 && stored.schemaVersion > 0, file("settings.json").slice(0, 200))
+            stage.end()
+        } }
+    ]
+
+    property int index: -1
+
+    Timer {
+        id: pump
+        onTriggered: stage.next()
+    }
+
+    function next() {
+        index++
+        if (index >= steps.length) {
+            console.log("CHECKS " + checks)
+            console.log("HARNESS_DONE")
+            finished()
+            return
+        }
+        steps[index].run()
+        pump.interval = index + 1 < steps.length ? steps[index + 1].wait : 300
+        pump.start()
+    }
+
+    Component.onCompleted: {
+        pump.interval = steps[0].wait
+        pump.start()
+    }
+}

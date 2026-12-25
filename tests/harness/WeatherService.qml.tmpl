@@ -1,0 +1,96 @@
+import QtQuick
+import "project/components/services"
+
+// Drives the REAL WeatherManager against a local fake Open-Meteo server.
+Item {
+    id: stage
+    signal finished()
+
+    QtObject {
+        id: fakeSettings
+        property string weatherLocationName: "Testville, Nowhere"
+        property string weatherCountryCode: "ID"
+        property string weatherTemperatureUnit: "celsius"
+        property string weatherWindSpeedUnit: "kmh"
+        property int weatherForecastDays: 2
+        property int weatherHourlyItems: 3
+        property int weatherCacheMinutes: 30
+        property bool weatherAutoRefresh: true
+        property string calendarLocaleName: "en_US"
+    }
+
+    WeatherManager {
+        id: mgr
+        settings: fakeSettings
+        geocodingEndpoint: "http://127.0.0.1:PORT/geo"
+        forecastEndpoint: "http://127.0.0.1:PORT/forecast"
+    }
+
+    function snap(label) {
+        console.log("RESULT " + JSON.stringify({
+            label: label, status: mgr.status, error: mgr.errorMessage,
+            location: mgr.locationLabel, hours: mgr.hourlyForecast.length,
+            days: mgr.dailyForecast.length,
+            firstDay: mgr.dailyForecast.length ? mgr.dailyForecast[0].day : "",
+            temp: mgr.currentWeather.temperature_2m === undefined ? null : mgr.currentWeather.temperature_2m,
+            hasForecast: mgr.hasForecast === true
+        }))
+    }
+
+    property var steps: [
+        { name: "initial", run: () => {} },
+        { name: "fetch-ok", run: () => mgr.refresh(false) },
+        { name: "cached-no-refetch", run: () => mgr.refresh(false) },
+        { name: "force-refetch", run: () => mgr.refresh(true) },
+        // R67: a refresh that fails for the same place keeps the forecast on hand for the popup.
+        { name: "refresh-fails-keeps-forecast", run: () => { mgr.geocodingEndpoint = "http://127.0.0.1:PORT/geo-down"; mgr.refresh(true) } },
+        { name: "refresh-recovers", run: () => { mgr.geocodingEndpoint = "http://127.0.0.1:PORT/geo"; mgr.refresh(true) } },
+        { name: "location-not-found", run: () => { fakeSettings.weatherLocationName = "Nowhere City"; mgr.refresh(false) } },
+        { name: "geocode-http-500", run: () => { fakeSettings.weatherLocationName = "Broken"; mgr.refresh(false) } },
+        { name: "invalid-json", run: () => { fakeSettings.weatherLocationName = "BadJson"; mgr.refresh(false) } },
+        { name: "forecast-incomplete", run: () => { fakeSettings.weatherLocationName = "Partial"; mgr.refresh(false) } },
+        { name: "empty-location", run: () => { fakeSettings.weatherLocationName = "  "; mgr.refresh(false) } },
+        { name: "unit-change-invalidates", run: () => { fakeSettings.weatherLocationName = "Testville"; mgr.refresh(false) } },
+        // Start a slow request, change the location, refresh again: the slow
+        // answer for "Slowtown" must never show up.
+        { name: "stale-ignored", run: () => {
+            fakeSettings.weatherLocationName = "Slowtown"
+            mgr.refresh(true)
+            fakeSettings.weatherLocationName = "Testville2"
+            mgr.refresh(false)
+        } }
+    ]
+
+    property int index: -1
+    property int quietMs: 0
+
+    Timer {
+        id: poll
+        interval: 25
+        repeat: true
+        running: false
+        onTriggered: {
+            if (mgr.status === "loading") { stage.quietMs = 0; return }
+            stage.quietMs += 25
+            if (stage.quietMs < 900 && stage.steps[stage.index].name === "stale-ignored") return
+            if (stage.quietMs < 100) return
+            stage.snap(stage.steps[stage.index].name)
+            stage.next()
+        }
+    }
+
+    function next() {
+        index++
+        quietMs = 0
+        if (index >= steps.length) {
+            poll.running = false
+            console.log("HARNESS_DONE")
+            finished()
+            return
+        }
+        steps[index].run()
+        poll.running = true
+    }
+
+    Component.onCompleted: Qt.callLater(next)
+}

@@ -1,0 +1,8 @@
+[
+  {"name": "initial", "actions": []},
+  {"name": "open", "actions": ["open"]},
+  {"name": "open:calendar", "actions": ["req:calendar-clock"]},
+  {"name": "calendar-closed->auto-collapse", "actions": ["req:calendar-clock"]},
+  {"name": "open:dashboard", "actions": ["req:dashboard"]},
+  {"name": "dashboard-closed->auto-collapse", "actions": ["req:dashboard"]}
+]

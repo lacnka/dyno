@@ -1,0 +1,60 @@
+import QtQuick
+import "project/components/services"
+
+// Drives the REAL PopupInputGrab against a stand-in for HyprlandFocusGrab.
+Item {
+    id: stage
+    signal finished()
+
+    property bool popupOpen: false
+    property int dismissals: 0
+
+    PopupInputGrab {
+        id: grab
+        windows: [ stage, stage ]
+        wanted: stage.popupOpen
+
+        onDismissed: stage.dismissals++
+    }
+
+    function snap(label) {
+        const g = grab.grab
+        console.log("RESULT " + JSON.stringify({ label: label, active: g.active, grabbed: g.grabbed,
+            activations: g.activations, windows: g.windows.length, dismissals: stage.dismissals,
+            popupOpen: stage.popupOpen }))
+    }
+
+    property var steps: [
+        { name: "idle-no-grab", run: () => {} },
+        { name: "popup-opens-grab-starts", run: () => { stage.popupOpen = true } },
+        { name: "popup-switch-keeps-grab", run: () => { stage.popupOpen = true } },
+        { name: "click-outside-dismisses", run: () => { grab.grab.compositorClear() } },
+        { name: "shell-closes-popup", run: () => { stage.popupOpen = false } },
+        { name: "second-click-is-ignored", run: () => { grab.grab.compositorClear() } },
+        { name: "reopen-grabs-again", run: () => { stage.popupOpen = true } },
+        // R56: a text field takes the keyboard exclusively, Hyprland ends the
+        // grab; that clear sets the grab up again, the next one is a click.
+        { name: "exclusive-keyboard-clear-rearms", run: () => { grab.exclusiveKeyboard = true; grab.grab.compositorClear() } },
+        { name: "click-outside-after-rearm-dismisses", run: () => { grab.grab.compositorClear() } },
+        { name: "own-close-releases", run: () => { stage.popupOpen = false; grab.exclusiveKeyboard = false } },
+        { name: "late-clear-after-close-is-not-a-dismissal", run: () => { grab.grab.lateClear() } }
+    ]
+
+    property int index: -1
+
+    Timer {
+        id: pump
+        interval: 120
+        repeat: false
+        onTriggered: { stage.snap(stage.steps[stage.index].name); stage.next() }
+    }
+
+    function next() {
+        index++
+        if (index >= steps.length) { console.log("HARNESS_DONE"); finished(); return }
+        steps[index].run()
+        pump.restart()
+    }
+
+    Component.onCompleted: Qt.callLater(next)
+}

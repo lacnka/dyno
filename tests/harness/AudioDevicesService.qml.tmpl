@@ -1,0 +1,407 @@
+import QtQuick
+import Quickshell.Io
+import "project/components/services"
+
+// Drives the REAL AudioDevicesManager (Settings > Sound & Display devices)
+// against the fake sound server in stubs/Quickshell/Io/FakeSystem.qml.
+Item {
+    id: stage
+    signal finished()
+
+    Component { id: managerComponent; AudioDevicesManager { backoffScale: 0.01 } }
+
+    property var mgr: null
+    property int mark: 0
+
+    function count(prefix) { return FakeSystem.log.filter(l => l.indexOf(prefix) === 0).length }
+    function since(prefix) { return FakeSystem.log.slice(stage.mark).filter(l => l.indexOf(prefix) === 0) }
+
+    function server() {
+        return {
+            defaultSink: "alsa_output.analog",
+            defaultSource: "alsa_input.analog",
+            sinks: [
+                { index: 50, name: "alsa_output.analog", description: "Built-in Audio", volume: 40 },
+                { index: 52, name: "bluez_output.AA_BB", description: "Headphones", volume: 30, properties: { "device.form_factor": "headphone" } }
+            ],
+            sources: [
+                { index: 60, name: "alsa_output.analog.monitor", description: "Monitor of Built-in Audio", volume: 100, monitor: true },
+                { index: 61, name: "alsa_input.analog", description: "Built-in Microphone", volume: 70 },
+                { index: 62, name: "usb_mic", description: "USB Microphone", volume: 55, mute: true }
+            ],
+            streams: [
+                { index: 90, app: "Spotify", volume: 80 },
+                { index: 88, app: "Firefox", volume: 100, mute: true }
+            ]
+        }
+    }
+
+    function dummyServer() {
+        return {
+            defaultSink: "auto_null",
+            defaultSource: "auto_null.monitor",
+            sinks: [{ index: 30, name: "auto_null", description: "Dummy Output", volume: 100 }],
+            sources: [{ index: 31, name: "auto_null.monitor", description: "Monitor of Dummy Output", volume: 100, monitor: true }],
+            streams: [],
+            cards: [{ index: 0, name: "alsa_card.pci-0000_00_1f.3", description: "Built-in Audio", active: "off",
+                      profiles: { off: { description: "Off", sinks: 0, sources: 0, priority: 0, available: true },
+                                  "output:analog-stereo": { description: "Analog Stereo Output", sinks: 1, sources: 0, priority: 6500, available: true } },
+                      sink: { index: 50, name: "alsa_output.pci.analog-stereo", description: "Built-in Audio Analog Stereo", volume: 60 } }]
+        }
+    }
+
+    function check(label, ok, detail) {
+        console.log("RESULT " + JSON.stringify({ label: label, ok: !!ok, detail: detail === undefined ? "" : String(detail) }))
+    }
+
+    readonly property var steps: [
+        { label: "nothing runs while the page is closed", run: () => {
+            FakeSystem.reset()
+            FakeSystem.audio = stage.server()
+            stage.mgr = managerComponent.createObject(stage, {})
+        }, wait: 200, check: () => {
+            stage.check("nothing runs while the page is closed",
+                FakeSystem.log.length === 0 && FakeSystem.pactlProcs().length === 0 && !mgr.loaded, FakeSystem.log.join(",")) } },
+
+        { label: "the page opens: devices, microphone and apps are read once", run: () => {
+            mgr.monitoring = true
+        }, wait: 300, check: () => {
+            const ok = mgr.available && mgr.loaded
+                && mgr.outputs.length === 2 && mgr.outputs[0].name === "alsa_output.analog" && mgr.outputs[0].isDefault
+                && mgr.outputs[1].icon === "headphones"
+                && mgr.inputs.length === 2 && mgr.inputs.every(d => d.name.indexOf("monitor") < 0)
+                && mgr.currentInput.name === "alsa_input.analog" && mgr.currentInput.volume === 70
+                && mgr.streams.length === 2 && mgr.streams[0].label === "Firefox" && mgr.streams[0].muted
+                && count("pactl --format=json info") === 1 && count("pactl --format=json list sink-inputs") === 1
+                && FakeSystem.pactlProcs().length === 1
+            stage.check("the page opens: devices, microphone and apps are read once", ok,
+                JSON.stringify(mgr.outputs) + " | " + FakeSystem.log.join(",")) } },
+
+        { label: "choosing headphones sets the default output", run: () => {
+            stage.mark = FakeSystem.log.length
+            mgr.setDefaultOutput("bluez_output.AA_BB")
+        }, wait: 100, check: () => {
+            stage.check("choosing headphones sets the default output",
+                stage.since("pactl set-default-sink bluez_output.AA_BB").length === 1 && FakeSystem.audio.defaultSink === "bluez_output.AA_BB",
+                FakeSystem.log.slice(stage.mark).join(",")) } },
+
+        { label: "the server's change event re-reads the lists once per burst", run: () => {
+            stage.mark = FakeSystem.log.length
+            FakeSystem.emitPactl("Event 'change' on server #4294967295")
+            FakeSystem.emitPactl("Event 'change' on sink #52")
+            FakeSystem.emitPactl("Event 'change' on sink #50")
+            FakeSystem.emitPactl("Event 'new' on client #77")
+        }, wait: 400, check: () => {
+            stage.check("the server's change event re-reads the lists once per burst",
+                stage.since("pactl --format=json info").length === 1 && mgr.outputs[0].name === "bluez_output.AA_BB" && mgr.currentOutput.isDefault,
+                FakeSystem.log.slice(stage.mark).join(",")) } },
+
+        { label: "a microphone slider drag sends only the newest level after the running one", run: () => {
+            stage.mark = FakeSystem.log.length
+            FakeSystem.holdSets = true
+            mgr.setInputVolume(10)
+            mgr.setInputVolume(20)
+            mgr.setInputVolume(35)
+            mgr.setInputVolume(64.4)
+        }, wait: 100, check: () => {
+            const first = stage.since("pactl set-source-volume")
+            FakeSystem.holdSets = false
+            FakeSystem.release()
+            stage.check("a microphone slider drag sends only the newest level after the running one (1 running)",
+                first.length === 1 && first[0] === "pactl set-source-volume alsa_input.analog 10%", first.join(",")) } },
+
+        { label: "... then the newest level only", wait: 200, check: () => {
+            const sent = stage.since("pactl set-source-volume")
+            stage.check("... then the newest level only",
+                sent.length === 2 && sent[1] === "pactl set-source-volume alsa_input.analog 64%" && FakeSystem.audio.sources[1].volume === 64, sent.join(",")) } },
+
+        { label: "mute the microphone, and change an app's volume and mute", run: () => {
+            stage.mark = FakeSystem.log.length
+            mgr.setInputMuted(true)
+            mgr.setStreamVolume(90, 25)
+            mgr.setStreamMuted(88, false)
+        }, wait: 300, check: () => {
+            stage.check("mute the microphone, and change an app's volume and mute",
+                FakeSystem.audio.sources[1].mute === true && FakeSystem.audio.streams[0].volume === 25 && FakeSystem.audio.streams[1].mute === false
+                && stage.since("pactl set-").length === 3,
+                FakeSystem.log.slice(stage.mark).join(",")) } },
+
+        { label: "unsafe names and indexes are refused without running anything", run: () => {
+            stage.mark = FakeSystem.log.length
+            stage.res = [mgr.setDefaultOutput("-h"), mgr.setDefaultInput("a b"), mgr.setStreamVolume("1; x", 5), mgr.setStreamMuted(-3, true)]
+        }, wait: 100, check: () => {
+            stage.check("unsafe names and indexes are refused without running anything",
+                stage.res.every(r => r === false) && FakeSystem.log.length === stage.mark, JSON.stringify(stage.res)) } },
+
+        { label: "the page closes: pactl subscribe stops and events read nothing", run: () => {
+            mgr.monitoring = false
+        }, wait: 200, check: () => {
+            stage.mark = FakeSystem.log.length
+            FakeSystem.emitPactl("Event 'change' on sink #50")
+            stage.check("the page closes: pactl subscribe stops and events read nothing",
+                FakeSystem.pactlProcs().length === 0 && FakeSystem.log.length === stage.mark, FakeSystem.pactlProcs().length) } },
+
+        { label: "an old pactl without JSON: not available, with the reason", run: () => {
+            FakeSystem.audioExit = 1
+            FakeSystem.audioError = "pactl: unrecognized option '--format=json'\n"
+            mgr.monitoring = true
+        }, wait: 300, check: () => {
+            stage.check("an old pactl without JSON: not available, with the reason",
+                mgr.available === false && mgr.loaded && mgr.problem.indexOf("too old") >= 0, mgr.problem) } },
+
+        { label: "pactl missing: not available, says it is not installed", run: () => {
+            mgr.monitoring = false
+            FakeSystem.audioExit = 127
+            FakeSystem.audioError = ""
+        }, wait: 100, check: () => {
+            mgr.monitoring = true
+        } },
+
+        { label: "... (missing)", wait: 300, check: () => {
+            stage.check("pactl missing: not available, says it is not installed",
+                mgr.available === false && mgr.problem.indexOf("not installed") >= 0, mgr.problem) } },
+
+        // R43: richer sound, and why there is no sound
+        { label: "ports, balance and the default output's volume", run: () => {
+            mgr.monitoring = false
+            FakeSystem.reset()
+            const srv = stage.server()
+            srv.sinks[0].ports = [{ name: "analog-output-speaker", description: "Speakers" }, { name: "analog-output-headphones", description: "Headphones", unplugged: true }]
+            srv.sinks[0].activePort = "analog-output-speaker"
+            srv.streams[0].sink = 50
+            FakeSystem.audio = srv
+            mgr.events.retry()
+            mgr.monitoring = true
+        }, wait: 300, check: () => {
+            const out = mgr.currentOutput
+            stage.mark = FakeSystem.log.length
+            stage.res = [mgr.setOutputVolume(55), mgr.setPort("sink", out.name, "analog-output-headphones"), mgr.setOutputBalance(-0.5)]
+            stage.check("an output lists its ports, the plugged state and the active one; it is stereo and real",
+                out.name === "alsa_output.analog" && out.ports.length === 2 && out.ports[1].available === false
+                && out.activePort === "analog-output-speaker" && out.stereo && !out.dummy && mgr.diagnosis === null && !mgr.outputs.every(d => d.dummy)
+                && mgr.cards.length === 0 && FakeSystem.log.filter(l => l.indexOf("systemctl") === 0).length === 0,
+                JSON.stringify(out) + " | " + FakeSystem.log.join(",")) } },
+
+        { label: "... volume, port and balance are sent", wait: 300, check: () => {
+            const sent = stage.since("pactl set-")
+            stage.check("output volume, port and balance are sent to the default output",
+                stage.res.every(r => r === true)
+                && sent.indexOf("pactl set-sink-volume alsa_output.analog 55%") >= 0
+                && sent.indexOf("pactl set-sink-port alsa_output.analog analog-output-headphones") >= 0
+                && sent.indexOf("pactl set-sink-volume alsa_output.analog 55% 28%") >= 0
+                && sent.filter(l => l.indexOf("pactl set-sink-volume") === 0).length === 2
+                && FakeSystem.audio.sinks[0].activePort === "analog-output-headphones",
+                sent.join(",")) } },
+
+        { label: "a volume change keeps the balance", run: () => {
+            FakeSystem.audio.sinks[0].balance = -0.5
+            FakeSystem.emitPactl("Event 'change' on sink #50")
+        }, wait: 300, check: () => {
+            stage.mark = FakeSystem.log.length
+            stage.res = [mgr.currentOutput.balance, mgr.setOutputVolume(80)]
+        } },
+
+        { label: "... kept", wait: 200, check: () => {
+            const sent = stage.since("pactl set-sink-volume")
+            stage.check("a volume change on a balanced output keeps the balance (left louder)",
+                stage.res[0] === -0.5 && stage.res[1] === true && sent.length === 1 && sent[0] === "pactl set-sink-volume alsa_output.analog 80% 40%", sent.join(",")) } },
+
+        { label: "an app is moved to the headphones", run: () => {
+            stage.mark = FakeSystem.log.length
+            stage.res = [mgr.moveStream(90, "bluez_output.AA_BB"), mgr.moveStream(90, "-x")]
+            FakeSystem.emitPactl("Event 'change' on sink-input #90")
+        }, wait: 400, check: () => {
+            const spotify = mgr.streams.find(s => s.index === 90)
+            stage.check("an app is moved to the headphones; an unsafe name is refused",
+                stage.res[0] === true && stage.res[1] === false && stage.since("pactl move-sink-input 90 bluez_output.AA_BB").length === 1
+                && FakeSystem.audio.streams[0].sink === 52 && spotify && spotify.sink === 52,
+                FakeSystem.log.slice(stage.mark).join(",") + " | " + JSON.stringify(spotify)) } },
+
+        { label: "test sound plays on the chosen output", run: () => {
+            stage.mark = FakeSystem.log.length
+            stage.res = [mgr.testOutput("bluez_output.AA_BB")]
+        }, wait: 200, check: () => {
+            const played = stage.since("paplay")
+            stage.check("the test sound plays on the chosen output, from the shipped file",
+                stage.res[0] === true && played.length === 1 && played[0].indexOf("paplay --device=bluez_output.AA_BB -- /") === 0
+                && played[0].indexOf("assets/sounds/speaker-test.wav") > 0 && mgr.testingOutput === "",
+                played.join(",") + " file=" + mgr.testSoundFile) } },
+
+        { label: "a test sound that fails says why", run: () => {
+            FakeSystem.paplayExit = 1
+            mgr.testOutput("alsa_output.analog")
+        }, wait: 200, check: () => {
+            FakeSystem.paplayExit = 0
+            stage.check("a test sound that fails says why", mgr.message.indexOf("could not be played") >= 0 && mgr.message.indexOf("Connection refused") > 0, mgr.message) } },
+
+        { label: "microphone test records 3 s, plays it back, then removes it", run: () => {
+            stage.mark = FakeSystem.log.length
+            mgr.runtimeDir = "/run/user/1000"
+            stage.res = [mgr.testMicrophone("alsa_input.analog"), mgr.testMicrophone("alsa_input.analog")]
+        }, wait: 300, check: () => {
+            const log = FakeSystem.log.slice(stage.mark)
+            const rec = log.findIndex(l => l === "timeout -s INT 3 parecord --device=alsa_input.analog --file-format=wav -- /run/user/1000/dynoshell-mic-test.wav")
+            const play = log.findIndex(l => l === "paplay -- /run/user/1000/dynoshell-mic-test.wav")
+            const rm = log.findIndex(l => l === "rm -f -- /run/user/1000/dynoshell-mic-test.wav")
+            stage.check("the microphone test records 3 s, plays it back, then removes the recording (one at a time)",
+                stage.res[0] === true && stage.res[1] === false && rec >= 0 && play > rec && rm > play && mgr.micTest === "", log.join(",")) } },
+
+        { label: "a failed recording says why and still removes the file", run: () => {
+            stage.mark = FakeSystem.log.length
+            FakeSystem.parecordExit = 1
+            mgr.testMicrophone("alsa_input.analog")
+        }, wait: 300, check: () => {
+            FakeSystem.parecordExit = 124
+            const log = FakeSystem.log.slice(stage.mark)
+            stage.check("a failed recording says why, plays nothing and removes the file",
+                mgr.message.indexOf("could not be recorded") >= 0 && log.filter(l => l.indexOf("paplay") === 0).length === 0
+                && log.indexOf("rm -f -- /run/user/1000/dynoshell-mic-test.wav") >= 0 && mgr.micTest === "", mgr.message + " | " + log.join(",")) } },
+
+        { label: "no runtime folder: the microphone test is refused", run: () => {
+            mgr.runtimeDir = ""
+            stage.res = [mgr.testMicrophone("alsa_input.analog")]
+        }, wait: 50, check: () => {
+            stage.check("without a runtime folder the microphone test is refused", stage.res[0] === false && mgr.micTest === "", mgr.micTest) } },
+
+        { label: "only a Dummy Output: the card is off, and the fix turns it on", run: () => {
+            mgr.monitoring = false
+            FakeSystem.reset()
+            FakeSystem.audio = stage.dummyServer()
+            FakeSystem.files = { "/proc/asound/cards": " 0 [PCH            ]: HDA-Intel - HDA Intel PCH\n" }
+            mgr.events.retry()
+            mgr.monitoring = true
+        }, wait: 400, check: () => {
+            const d = mgr.diagnosis
+            stage.check("only a Dummy Output: the services and kernel cards are read once, and the card that is Off is found",
+                mgr.outputs.every(d => d.dummy) && mgr.outputs[0].dummy && d !== null && d.code === "card-off" && d.action === "profile"
+                && d.profile === "output:analog-stereo" && mgr.cards.length === 1 && mgr.alsaCards === 1
+                && mgr.services.wireplumber === "active"
+                && stage.count("systemctl --user is-active pipewire.service pipewire-pulse.service wireplumber.service") === 1
+                && stage.count("cat /proc/asound/cards") === 1,
+                JSON.stringify(d) + " | " + FakeSystem.log.join(",")) } },
+
+        { label: "... fix", run: () => {
+            stage.mark = FakeSystem.log.length
+            stage.res = [mgr.fix()]
+            FakeSystem.emitPactl("Event 'change' on card #0")
+        }, wait: 400, check: () => {
+            stage.check("the fix switches the card to its best output profile; the real output replaces the Dummy",
+                stage.res[0] === true && stage.since("pactl set-card-profile alsa_card.pci-0000_00_1f.3 output:analog-stereo").length === 1
+                && !mgr.outputs.every(d => d.dummy) && mgr.diagnosis === null && mgr.currentOutput.name === "alsa_output.pci.analog-stereo"
+                && mgr.cards[0].activeProfile === "output:analog-stereo",
+                FakeSystem.log.slice(stage.mark).join(",") + " | " + JSON.stringify(mgr.outputs)) } },
+
+        { label: "WirePlumber stopped: the fix restarts the sound services", run: () => {
+            mgr.monitoring = false
+            FakeSystem.reset()
+            const srv = stage.dummyServer()
+            srv.cards = []
+            FakeSystem.audio = srv
+            FakeSystem.audioServices = "active\nactive\nfailed\n"
+            const fixed = stage.server()
+            FakeSystem.audioAfterRestart = fixed
+            FakeSystem.files = { "/proc/asound/cards": " 0 [PCH            ]: HDA-Intel - HDA Intel PCH\n" }
+            mgr.events.retry()
+            mgr.monitoring = true
+        }, wait: 400, check: () => {
+            const d = mgr.diagnosis
+            stage.res = [d && d.code, mgr.fix(), mgr.restarting]
+            stage.check("WirePlumber failed: the diagnosis says so and offers a restart",
+                d !== null && d.code === "wireplumber-down" && d.action === "restart", JSON.stringify(d)) } },
+
+        { label: "... restart", wait: 2200, check: () => {
+            stage.check("the restart runs once for the three user services, then the devices are read again and the Dummy is gone",
+                stage.res[1] === true && stage.res[2] === true && FakeSystem.audioRestarts === 1
+                && stage.count("systemctl --user restart pipewire.service pipewire-pulse.service wireplumber.service") === 1
+                && !mgr.restarting && mgr.message === "The sound system was restarted."
+                && mgr.outputs.length === 2 && !mgr.outputs.every(d => d.dummy) && mgr.diagnosis === null,
+                mgr.message + " | " + FakeSystem.log.join(",")) } },
+
+        { label: "the kernel has a card but PipeWire lists none", run: () => {
+            mgr.monitoring = false
+            FakeSystem.reset()
+            const srv = stage.dummyServer()
+            srv.cards = []
+            FakeSystem.audio = srv
+            FakeSystem.files = { "/proc/asound/cards": " 0 [PCH            ]: HDA-Intel - HDA Intel PCH\n 1 [HDMI           ]: HDA-Intel - HDA HDMI\n" }
+            mgr.events.retry()
+            mgr.monitoring = true
+        }, wait: 400, check: () => {
+            const d = mgr.diagnosis
+            stage.check("the kernel has cards but PipeWire lists none: offers a restart", d !== null && d.code === "cards-hidden" && d.detail.indexOf("2 sound cards") >= 0, JSON.stringify(d)) } },
+
+        { label: "no sound card at all", run: () => {
+            mgr.monitoring = false
+            FakeSystem.files = { "/proc/asound/cards": "--- no soundcards ---\n" }
+            mgr.monitoring = true
+        }, wait: 400, check: () => {
+            const d = mgr.diagnosis
+            stage.check("no sound card at all: names the firmware packages and offers no button",
+                d !== null && d.code === "no-hardware" && d.action === "" && mgr.fix() === false && d.detail.indexOf("sof-firmware") >= 0, JSON.stringify(d)) } },
+
+        { label: "the sound server is down", run: () => {
+            mgr.monitoring = false
+            FakeSystem.reset()
+            FakeSystem.audio = stage.server()
+            FakeSystem.audioExit = 1
+            FakeSystem.audioError = "Connection failure: Connection refused\n"
+            FakeSystem.audioServices = "inactive\ninactive\ninactive\n"
+            mgr.events.retry()
+            mgr.monitoring = true
+        }, wait: 400, check: () => {
+            const d = mgr.diagnosis
+            stage.check("the sound server is down: says PipeWire is inactive and offers a restart",
+                !mgr.available && d !== null && d.code === "server-down" && d.action === "restart" && d.detail.indexOf("inactive") >= 0, JSON.stringify(d)) } },
+
+        { label: "an old pactl without cards still lists devices", run: () => {
+            mgr.monitoring = false
+            FakeSystem.reset()
+            FakeSystem.audio = stage.server()
+            FakeSystem.audioCardsExit = 1
+            mgr.events.retry()
+            mgr.monitoring = true
+        }, wait: 400, check: () => {
+            stage.check("a pactl that cannot list cards still lists the devices", mgr.available && mgr.outputs.length === 2 && mgr.cards.length === 0 && mgr.diagnosis === null, mgr.problem) } },
+
+        { label: "a pactl subscribe that keeps dying is given up once", run: () => {
+            mgr.monitoring = false
+            FakeSystem.audioExit = 0
+            FakeSystem.audio = stage.server()
+            FakeSystem.pactlBroken = true
+            mgr.monitoring = true
+        }, wait: 1500, check: () => {
+            stage.check("a pactl subscribe that keeps dying is given up once",
+                mgr.events.abandoned && FakeSystem.pactlProcs().length === 0, mgr.events.failures) } }
+    ]
+
+    property var res: []
+    property int index: -1
+    property bool phaseCheck: false
+
+    Timer {
+        id: pump
+        interval: 40
+        onTriggered: stage.advance()
+    }
+
+    function advance() {
+        const step = steps[index]
+        if (!phaseCheck) {
+            try { if (step.run) step.run() } catch (e) { check(step.label, false, "run threw: " + e) }
+            if (step.check) { phaseCheck = true; pump.interval = step.wait || 40; pump.start(); return }
+        } else {
+            try { step.check() } catch (e) { check(step.label, false, "check threw: " + e) }
+            phaseCheck = false
+        }
+        next()
+    }
+
+    function next() {
+        index++
+        pump.interval = 40
+        if (index >= steps.length) { console.log("HARNESS_DONE"); finished(); return }
+        pump.start()
+    }
+
+    Component.onCompleted: Qt.callLater(next)
+}

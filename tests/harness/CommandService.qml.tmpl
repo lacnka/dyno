@@ -1,0 +1,75 @@
+import QtQuick
+import Quickshell.Io
+import "project/components/services"
+
+// R67: the real CommandManager against FakeSystem. A command that never ends can be stopped, and then another
+// one runs. Also CommandQueue (R75), the one the services share. Prints one RESULT line per step.
+Item {
+    id: stage
+    signal finished()
+
+    CommandManager { id: commands }
+    CommandQueue { id: queue; name: "Test" }
+    property var answers: []
+
+    // Four programs at once: one that ends, one that hangs, one whose answer cannot be used, one after it.
+    function fillQueue() {
+        queue.run(["prog", "one"], 1000, (code, out, err) => {
+            stage.answers.push(["one", code, out.trim()])
+            queue.run(["prog", "five"], 1000, code => stage.answers.push(["five", code]))
+        })
+        queue.run(["prog", "hangs"], 60, (code, out, err) => stage.answers.push(["hangs", code, err]))
+        queue.run(["prog", "three"], 1000, () => { stage.answers.push(["three"]); throw new Error("on purpose") })
+        queue.run(["prog", "four"], 1000, null)
+    }
+
+    // "forever" never ends by itself (like ping); anything else prints "hi" and ends.
+    function handle(cmd) {
+        if (cmd[0] === "prog")
+            return cmd[1] === "hangs" ? { hold: true } : { code: 0, out: cmd[1] + "\n" }
+        if (cmd[0] !== "/bin/sh")
+            return null
+        if (String(cmd[2]) === "forever")
+            return { hold: true }
+        return { code: 0, out: "hi\n" }
+    }
+
+    function snap(name) {
+        console.log("RESULT " + JSON.stringify({ name: name, running: commands.running, error: commands.error,
+            output: commands.output, last: commands.lastCommand,
+            answers: stage.answers, queueBusy: queue.busy, queueWaiting: queue.waiting.length }))
+    }
+
+    property int index: -1
+    property var stopReturned: null
+    property var steps: [
+        { name: "forever-runs", run: () => commands.execute("forever") },
+        { name: "second-is-refused", run: () => commands.execute("echo hi") },
+        { name: "stopped", run: () => { stage.stopReturned = commands.stop() } },
+        { name: "stop-when-idle-does-nothing", run: () => { stage.stopReturned = commands.stop() } },
+        { name: "next-runs", run: () => commands.execute("echo hi") },
+        { name: "queue", run: () => stage.fillQueue() },
+        { name: "queue-later", run: () => queue.run(["prog", "six"], 1000, code => stage.answers.push(["six", code])) }
+    ]
+
+    function next() {
+        index++
+        if (index >= steps.length) { finished(); return }
+        steps[index].run()
+        settle.restart()
+    }
+
+    Timer {
+        id: settle
+        interval: 150
+        onTriggered: {
+            stage.snap(stage.steps[stage.index].name)
+            if (stage.stopReturned !== null)
+                console.log("RESULT " + JSON.stringify({ name: stage.steps[stage.index].name + ":returned", value: stage.stopReturned }))
+            stage.stopReturned = null
+            stage.next()
+        }
+    }
+
+    Component.onCompleted: { FakeSystem.reset(); FakeSystem.handler = stage.handle; Qt.callLater(next) }
+}

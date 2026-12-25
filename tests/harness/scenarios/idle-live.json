@@ -1,0 +1,19 @@
+[
+  {"name": "idle", "actions": []},
+  {"name": "hud", "actions": ["live:hud"]},
+  {"name": "hud-off", "actions": ["live:none"]},
+  {"name": "media", "actions": ["live:media"]},
+  {"name": "hud-over-media", "actions": ["live:hud"]},
+  {"name": "media-again", "actions": ["live:media"]},
+  {"name": "open-dash-during-media", "actions": ["req:dashboard"]},
+  {"name": "close-dash", "actions": ["none", "close"]},
+  {"name": "media-with-notifications", "actions": ["live:media", "notif:2"]},
+  {"name": "media-paused", "actions": ["media:paused"]},
+  {"name": "waveform-pill-off", "actions": ["pref:waveformPillEnabled=false"]},
+  {"name": "waveform-pill-on", "actions": ["pref:waveformPillEnabled=true", "media:playing"]},
+  {"name": "notifications-cleared", "actions": ["notif:0"]},
+  {"name": "back-to-idle", "actions": ["live:none"]},
+  {"name": "hud-no-motion", "actions": ["pref:animationsEnabled=false", "live:hud"]},
+  {"name": "media-no-motion", "actions": ["live:media"]},
+  {"name": "idle-no-motion", "actions": ["live:none"]}
+]

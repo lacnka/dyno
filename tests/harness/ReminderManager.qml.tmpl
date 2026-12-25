@@ -1,0 +1,215 @@
+import QtQuick
+import Quickshell.Io
+import "project/components/services"
+
+// Drives the REAL ReminderManager (Calendar popup reminders, R55) with a
+// fake notify-send and a movable clock.
+Item {
+    id: stage
+    signal finished()
+
+    readonly property string file: "/cfg/reminders.json"
+
+    // The manager's clock is the real one plus this offset.
+    property real offset: 0
+    function now() { return Date.now() + stage.offset }
+
+    // What the fake notify-send prints (the button pressed) and its exit code.
+    property string pressed: ""
+    property int notifyCode: 0
+    property var notices: []
+
+    function handle(cmd) {
+        if (cmd[0] !== "notify-send")
+            return null
+        stage.notices = stage.notices.concat([cmd.slice(-2).join(" | ")])
+        if (stage.notifyCode !== 0)
+            return { code: stage.notifyCode, out: "", err: "Cannot connect to the notification server" }
+        return { code: 0, out: stage.pressed ? stage.pressed + "\n" : "" }
+    }
+
+    function pad(n) { return (n < 10 ? "0" : "") + n }
+    function at(ms) {
+        const d = new Date(ms)
+        return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + "T" + pad(d.getHours()) + ":" + pad(d.getMinutes())
+    }
+    // The next minute boundary at least `ms` ahead of the manager's clock.
+    function nextMinute(ms) {
+        const t = stage.now() + ms
+        return Math.ceil(t / 60000) * 60000
+    }
+    // Moves the clock to 1.5 s before a minute starts and returns that minute.
+    function soon() {
+        const boundary = Math.ceil((stage.now() + 60000) / 60000) * 60000
+        stage.offset += boundary - 1500 - stage.now()
+        return stage.at(boundary)
+    }
+    function saved() {
+        try { return JSON.parse(FakeSystem.files[stage.file] || "null") } catch (e) { return "broken" }
+    }
+
+    Loader { id: holder; active: false; sourceComponent: managerComponent }
+    Component {
+        id: managerComponent
+        ReminderManager {
+            configDirectory: "/cfg"
+            ready: true
+            clock: () => stage.now()
+        }
+    }
+    readonly property var m: holder.item
+
+    function fresh(fileText) {
+        holder.active = false
+        const files = Object.assign({}, FakeSystem.files)
+        if (fileText === undefined)
+            delete files[stage.file]
+        else
+            files[stage.file] = fileText
+        FakeSystem.files = files
+        FakeSystem.fileWrites = 0
+        FakeSystem.log = []
+        stage.notices = []
+        stage.pressed = ""
+        stage.notifyCode = 0
+        holder.active = true
+    }
+
+    function check(label, ok, detail) {
+        console.log("RESULT " + JSON.stringify({ label: label, ok: !!ok, detail: detail === undefined ? "" : String(detail) }))
+    }
+
+    property string firstAt: ""
+    property var errors: []
+
+    readonly property var steps: [
+        { label: "no file", run: () => { stage.offset = 0; stage.fresh(undefined) }, wait: 200, check: () => {
+            stage.check("with no reminders.json the list is empty and nothing is written",
+                m.loaded && m.list.length === 0 && FakeSystem.fileWrites === 0 && m.problem === "", FakeSystem.fileWrites) } },
+
+        { label: "form errors", run: () => {
+            stage.errors = [
+                m.save({ title: "  ", at: stage.at(stage.nextMinute(3600000)) }),
+                m.save({ title: "Call", at: "2026-02-30T09:00" }),
+                m.save({ title: "Call", at: stage.at(stage.now() - 7200000) })
+            ] }, wait: 100, check: () => {
+            stage.check("a form with no title, an unreal date or a past time is refused in words and nothing is saved",
+                stage.errors.join("|") === "Give the reminder a title.|Use a real date and time.|That time has already passed."
+                && FakeSystem.fileWrites === 0 && m.list.length === 0, stage.errors.join("|")) } },
+
+        { label: "add", run: () => {
+            stage.firstAt = stage.soon()
+            stage.errors = [m.save({ title: "Tea", notes: "Green", at: stage.firstAt })] }, wait: 100, check: () => {
+            const file = stage.saved()
+            stage.check("a new reminder is saved to reminders.json at once",
+                stage.errors[0] === "" && Array.isArray(file) && file.length === 1 && file[0].title === "Tea" && file[0].at === stage.firstAt,
+                JSON.stringify(file)) } },
+
+        { label: "due", run: () => {}, wait: 3200, check: () => {
+            stage.check("at its time the one timer fires and one notification with Snooze and Done is shown",
+                stage.notices.length === 1 && stage.notices[0] === "Tea | Green"
+                && FakeSystem.log.some(l => l.indexOf("--action=snooze=Snooze 10 min --action=done=Done") >= 0),
+                stage.notices.join(" / "))
+            stage.check("the shown occurrence is written as handled, so a restart does not show it again",
+                stage.saved()[0].handled > 0, JSON.stringify(stage.saved())) } },
+
+        { label: "restart after due", run: () => { stage.fresh(FakeSystem.files[stage.file]) }, wait: 300, check: () => {
+            stage.check("after a restart a shown reminder is not shown again", stage.notices.length === 0, stage.notices.join(" / ")) } },
+
+        { label: "snooze", run: () => {
+            stage.pressed = "snooze"
+            const at = stage.soon()
+            stage.errors = [m.save({ title: "Pills", at: at })] }, wait: 3200, check: () => {
+            const r = m.list.find(x => x.title === "Pills")
+            stage.check("Snooze 10 min on the notification snoozes the reminder",
+                r && r.snoozeUntil > stage.now() + 9 * 60000 && !r.done, JSON.stringify(r)) } },
+
+        { label: "snooze over", run: () => { stage.pressed = ""; stage.notices = []; stage.offset += 10 * 60000 + 1000; m.locked = true; m.locked = false }, wait: 200, check: () => {
+            const r = m.list.find(x => x.title === "Pills")
+            stage.check("after ten minutes it is shown again, once", stage.notices.length === 1 && stage.notices[0].indexOf("Pills") === 0 && r.snoozeUntil === 0,
+                stage.notices.join(" / ")) } },
+
+        { label: "done", run: () => {
+            stage.pressed = "done"
+            stage.notices = []
+            stage.errors = [m.save({ title: "Bins", at: stage.soon() })] }, wait: 3200, check: () => {
+            const r = m.list.find(x => x.title === "Bins")
+            stage.check("Done on the notification marks a one-off reminder done", r && r.done === true, JSON.stringify(r)) } },
+
+        { label: "locked", run: () => {
+            stage.pressed = ""
+            stage.notices = []
+            m.locked = true
+            stage.errors = [m.save({ title: "Locked", at: stage.soon() })] }, wait: 3200, check: () => {
+            stage.check("while the screen is locked nothing is shown", stage.notices.length === 0, stage.notices.join(" / ")) } },
+
+        { label: "unlock", run: () => { m.locked = false }, wait: 200, check: () => {
+            stage.check("unlocking shows what fell due meanwhile (here: a minute late, still on time)",
+                stage.notices.length === 1 && stage.notices[0].indexOf("Locked") === 0, stage.notices.join(" / ")) } },
+
+        { label: "missed", run: () => {
+            const past = new Date(stage.now() - 3 * 3600000)
+            const list = [{ id: "m1", title: "Old one", at: stage.at(past.getTime()), created: past.getTime() - 86400000 },
+                          { id: "m2", title: "Daily walk", at: stage.at(past.getTime() - 5 * 86400000), repeat: "daily", created: past.getTime() - 6 * 86400000 }]
+            stage.fresh(JSON.stringify(list)) }, wait: 300, check: () => {
+            stage.check("reminders missed while off are shown once, together, at the next start",
+                stage.notices.length === 1 && stage.notices[0].indexOf("2 missed reminders") === 0, stage.notices.join(" / "))
+            const file = stage.saved()
+            stage.check("the daily one is not reported once per missed day, and both are written as handled",
+                stage.notices[0].split("\n").length === 2 && file.every(r => r.handled > 0), JSON.stringify(file)) } },
+
+        { label: "edit and remove", run: () => {
+            const r = m.list[1]
+            stage.errors = [m.save({ id: r.id, title: "Evening walk", at: r.at, repeat: "daily", colour: "green" })]
+            m.remove(m.list[0].id) }, wait: 100, check: () => {
+            const file = stage.saved()
+            stage.check("editing keeps the id and removing deletes it from the file",
+                stage.errors[0] === "" && file.length === 1 && file[0].id === "m2" && file[0].title === "Evening walk" && file[0].colour === "green",
+                JSON.stringify(file)) } },
+
+        { label: "broken file", run: () => { stage.fresh("{ not json") }, wait: 300, check: () => {
+            const error = m.save({ title: "x", at: stage.at(stage.nextMinute(3600000)) })
+            stage.check("an unreadable reminders.json is left alone, shown as a problem and never overwritten",
+                m.saveBlocked && m.problem.indexOf("could not be read") >= 0 && error === m.problem
+                && FakeSystem.files[stage.file] === "{ not json" && FakeSystem.fileWrites === 0, m.problem) } },
+
+        { label: "no notify-send", run: () => {
+            stage.fresh(undefined)
+            FakeSystem.missingPrograms = ["notify-send"] }, wait: 200, check: () => {} },
+        { label: "no notify-send 2", run: () => { m.save({ title: "Ping", at: stage.soon() }) }, wait: 3200, check: () => {
+            stage.check("without notify-send the problem is shown, not hidden", m.problem.indexOf("notify-send is not installed") === 0, m.problem)
+            FakeSystem.missingPrograms = [] } },
+
+        { label: "notify fails", run: () => {
+            stage.fresh(undefined)
+            stage.notifyCode = 1 }, wait: 200, check: () => {} },
+        { label: "notify fails 2", run: () => { m.save({ title: "Pong", at: stage.soon() }) }, wait: 3200, check: () => {
+            stage.check("a failing notify-send is shown with its own words", m.problem.indexOf("Cannot connect to the notification server") >= 0, m.problem) } }
+    ]
+
+    property int index: -1
+    property bool phaseCheck: false
+
+    Timer { id: pump; interval: 40; onTriggered: stage.advance() }
+
+    function advance() {
+        const step = steps[index]
+        if (!phaseCheck) {
+            try { if (step.run) step.run() } catch (e) { check(step.label, false, "run threw: " + e) }
+            if (step.check) { phaseCheck = true; pump.interval = step.wait || 40; pump.start(); return }
+        } else {
+            try { step.check() } catch (e) { check(step.label, false, "check threw: " + e) }
+            phaseCheck = false
+        }
+        next()
+    }
+
+    function next() {
+        index++
+        pump.interval = 40
+        if (index >= steps.length) { console.log("HARNESS_DONE"); finished(); return }
+        pump.start()
+    }
+
+    Component.onCompleted: { FakeSystem.reset(); FakeSystem.handler = stage.handle; Qt.callLater(next) }
+}

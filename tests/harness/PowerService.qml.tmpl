@@ -1,0 +1,60 @@
+import QtQuick
+import Quickshell.Services.UPower
+import "project/components/services"
+
+// Drives the REAL PowerManager against a stand-in UPower (stubs/Quickshell/
+// Services/UPower) and reports what the idle Island would show (chargeMode).
+Item {
+    id: stage
+    signal finished()
+
+    PowerManager { id: power }
+
+    QtObject {
+        id: device
+        property bool ready: true
+        property int state: UPowerDeviceState.Unknown
+        property real percentage: 0.55
+        property bool isLaptopBattery: true
+        property bool isPresent: true
+    }
+
+    function snap(label) {
+        console.log("RESULT " + JSON.stringify({
+            label: label, mode: power.chargeMode, available: power.batteryAvailable,
+            status: power.batteryStatus
+        }))
+    }
+
+    readonly property var steps: [
+        { label: "no-battery", run: () => { UPower.displayDevice = null } },
+        { label: "charging", run: () => { UPower.displayDevice = device; device.state = UPowerDeviceState.Charging } },
+        { label: "discharging", run: () => { device.state = UPowerDeviceState.Discharging } },
+        { label: "fully-charged", run: () => { device.state = UPowerDeviceState.FullyCharged } },
+        { label: "pending-charge", run: () => { device.state = UPowerDeviceState.PendingCharge } },
+        { label: "pending-discharge", run: () => { device.state = UPowerDeviceState.PendingDischarge } },
+        { label: "empty", run: () => { device.state = UPowerDeviceState.Empty } },
+        { label: "unknown", run: () => { device.state = UPowerDeviceState.Unknown } },
+        { label: "charging-again", run: () => { device.state = UPowerDeviceState.Charging } },
+        { label: "device-not-ready", run: () => { device.ready = false } },
+        { label: "device-ready-again", run: () => { device.ready = true } },
+        { label: "unplugged-while-shown", run: () => { device.state = UPowerDeviceState.Discharging } },
+        { label: "device-removed", run: () => { UPower.displayDevice = null } }
+    ]
+    property int index: -1
+
+    Timer {
+        id: pump
+        interval: 30
+        onTriggered: { stage.snap(stage.steps[stage.index].label); stage.next() }
+    }
+
+    function next() {
+        index++
+        if (index >= steps.length) { console.log("HARNESS_DONE"); finished(); return }
+        steps[index].run()
+        pump.start()
+    }
+
+    Component.onCompleted: Qt.callLater(next)
+}
