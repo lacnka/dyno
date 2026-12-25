@@ -236,7 +236,7 @@ def main() -> int:
     if r and [b.startswith("for t in foot ") for b in r["binds"].get("SUPER + Return", [])] != [True]:
         problems.append(f"another-terminal: {r['binds'].get('SUPER + Return')}")
     r = get("missing-program-is-said")
-    if r and ("playerctl" not in r["more"]["media-play"][2] or r["more"]["volume-up"][2] != ""):
+    if r and ("brightnessctl" not in r["more"]["brightness-up"][2] or r["more"]["media-play"][2] != "" or r["more"]["volume-up"][2] != ""):
         problems.append(f"missing-program: {r['more']}")
 
     if len(steps) != STEPS:

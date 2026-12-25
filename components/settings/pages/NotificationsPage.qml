@@ -30,6 +30,13 @@ Column {
 
     // What is wrong with a typed quiet-hours time; empty when it is fine.
     property string startProblem: ""
+
+    // Mako was running already, so the notifications come from there.
+    readonly property bool withMako: !root.notificationManager || root.notificationManager.usesMako !== false
+    // Another program that DynoShell cannot read (Dunst, SwayNC).
+    readonly property string otherDaemon:
+        root.withMako || root.notificationManager.program === "none" ? "" : root.notificationManager.program
+
     property string endProblem: ""
 
     function timeProblem(text) {
@@ -53,6 +60,7 @@ Column {
 
         SettingsToggle {
             settings: root.settings
+            visible: root.withMako
 
             title: "Hide Mako's own banners"
             icon: "banner"
@@ -64,12 +72,22 @@ Column {
                 root.preferences.notificationSuppressDaemonBanners = value
         }
 
+        SettingsHint {
+            settings: root.settings
+            visible: !root.withMako
+            text: root.otherDaemon === ""
+                ? "DynoShell receives the notifications itself. No other notification program is needed."
+                : root.otherDaemon + " is running and receives the notifications. Close it, and remove it from what starts "
+                  + "with Hyprland, and DynoShell does it by itself."
+            color: root.otherDaemon === "" ? root.settings.popupColors.common.secondaryText : root.settings.popupColors.common.error
+        }
+
         Column {
             id: makoConfigBox
 
             width: parent.width
             spacing: 8
-            visible: root.notificationManager !== null
+            visible: root.notificationManager !== null && root.withMako
 
             // Checked each time this page opens: the page is created when it
             // opens, so the check runs on creation, and again if the box shows

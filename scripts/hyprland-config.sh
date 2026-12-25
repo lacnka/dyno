@@ -11,6 +11,8 @@
 #   refresh          writes DynoShell's part again (after an update)
 #   release          another config took its place, and that is fine
 #   request, unrequest   take it as soon as DynoShell runs (the installer)
+#   session          prepares `dyno` as a session of its own and prints its config:
+#                    nothing in ~/.config/hypr is read by it or written
 #   imported         DynoShell has copied what `take` had read
 #
 # Hyprland reads ~/.config/hypr/hyprland.lua. That file gets a few lines that
@@ -28,6 +30,7 @@ main=$folder/hyprland.lua
 state=${XDG_STATE_HOME:-$HOME/.local/state}/dynoshell
 notes=$state/hyprland-config        # wanted, waiting, request, old
 backups=$state/backups
+session=$state/session.lua
 line='dofile(DYNOSHELL_CONFIG .. "/hyprland.lua")'
 
 say() { printf '%s\n' "$1"; }
@@ -100,6 +103,10 @@ explicit() {
     [ -n "$given" ] || given=$(tr '\0' '\n' < "$proc/environ" 2>/dev/null | sed -n 's/^HYPRLAND_CONFIG=//p' | head -n 1)
     [ -z "$given" ] || [ "$(readlink -f -- "$given")" = "$(readlink -f -- "$main")" ] || printf '%s' "$given"
 }
+
+# `dyno` started this Hyprland with its own config file (session): that one is
+# the config then, and what is in ~/.config/hypr does not count.
+use_session() { [ -f "$session" ] && [ "$(explicit)" = "$session" ] && main=$session; }
 
 reload() {
     [ "$(provider)" = lua ] && ask_hyprland reload >/dev/null
@@ -271,6 +278,27 @@ can_take() {
     [ -z "$old" ] || fail "This is Hyprland $old. DynoShell's config needs Hyprland 0.55 or newer."
 }
 
+start_lines() {
+    cat <<TEXT
+DYNOSHELL_CONFIG = $(lua_string "$own")
+DYNOSHELL_START = $(lua_string "$(start_command)")
+$line
+TEXT
+}
+
+# The first time the config from before is read for DynoShell to copy from
+# (screens, keyboard, variables, login apps). It is not changed.
+session() {
+    mkdir -p -- "$notes" || fail "Could not make $notes."
+    write_parts || fail "Could not write to $own."
+    if [ ! -f "$session" ] && ! is_own && { [ -f "$main" ] || [ -f "$folder/hyprland.conf" ]; }; then
+        read_old > "$notes/old" || rm -f -- "$notes/old"
+    fi
+    { say "-- Written by dyno at each start. Your own lines go into $own/custom.lua"; start_lines; } | write "$session" \
+        || fail "Could not write $session."
+    say "$session"
+}
+
 take() {
     seconds=${1:-}
     case $seconds in *[!0-9]*) fail "Not a number of seconds: $seconds" ;; esac
@@ -308,9 +336,7 @@ take() {
 --   ${backup:-(there was none)}
 -- To go back to it: Settings > Hyprland, or
 --   sh "$here/hyprland-config.sh" back
-DYNOSHELL_CONFIG = $(lua_string "$own")
-DYNOSHELL_START = $(lua_string "$(start_command)")
-$line
+$(start_lines)
 TEXT
 
     if [ -n "$seconds" ]; then
@@ -330,6 +356,7 @@ guard() {
 }
 
 back() {
+    [ "$main" != "$session" ] || fail "This session was started with dyno, and your own config was never touched. Log out and start Hyprland as before."
     rm -f -- "$notes/waiting" "$notes/request" "$notes/old"
     [ -f "$notes/wanted" ] || { say "not ours"; return 0; }
     backup=$(cat "$notes/wanted")
@@ -365,7 +392,10 @@ back() {
 command=${1:-}
 [ $# -gt 0 ] && shift
 
+case $command in session|-h|--help|'') ;; *) use_session ;; esac
+
 case $command in
+    session) session ;;
     status) status ;;
     read) read_old ;;
     take) take "$@" ;;

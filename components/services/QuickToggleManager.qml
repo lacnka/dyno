@@ -194,6 +194,15 @@ QtObject {
     // DND
     // =================================
 
+    // Mako receives the notifications and keeps the state (NotificationManager).
+    property bool usesMako: false
+
+    onUsesMakoChanged: {
+        root.dndStateChecked = false
+        dndQueryProcess.running = false
+        Qt.callLater(root.refreshDndState)
+    }
+
     function updateDndState(output) {
         const state = DndSchedule.state(output)
 
@@ -257,7 +266,7 @@ QtObject {
         if (dndQueryProcess.running)
             return
 
-        dndQueryProcess.command = DndSchedule.QUERY_COMMAND
+        dndQueryProcess.command = root.usesMako ? DndSchedule.QUERY_COMMAND : DndSchedule.OWN_QUERY_COMMAND
 
         dndQueryProcess.running = true
     }
@@ -286,7 +295,7 @@ QtObject {
             return
         }
 
-        root.dndToggleProcess.command = DndSchedule.command(on, bySchedule)
+        root.dndToggleProcess.command = root.usesMako ? DndSchedule.command(on, bySchedule) : DndSchedule.ownCommand(on, bySchedule)
 
         root.dndToggleProcess.running = true
     }
@@ -449,7 +458,7 @@ QtObject {
             if (exitCode === 0) {
                 root.updateDndState(dndModeOutput.text)
             } else {
-                root.reportError("DND", "Unable to read Mako modes.")
+                root.reportError("DND", "Unable to read the Do Not Disturb state.")
             }
         }
     }

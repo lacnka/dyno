@@ -4,7 +4,7 @@
 
 **A dynamic island and a complete desktop shell for [Hyprland](https://hypr.land), made with [Quickshell](https://quickshell.org).**
 
-[![CI](https://github.com/falaaaaaaafel/dynoshell/actions/workflows/ci.yml/badge.svg)](https://github.com/falaaaaaaafel/dynoshell/actions/workflows/ci.yml)
+[![CI](https://github.com/lacnka/dyno/actions/workflows/ci.yml/badge.svg)](https://github.com/lacnka/dyno/actions/workflows/ci.yml)
 [![License: GPL v3+](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
 ![Version](https://img.shields.io/badge/version-1.5.0-brightgreen)
 ![Status](https://img.shields.io/badge/status-stable-brightgreen)
@@ -17,9 +17,33 @@
   <img alt="The Island with the pills beside it, and the Control Centre, the Calendar and the Weather popup" src="docs/images/hero-light.webp">
 </picture>
 
-**[Install](#install)** · **[User manual](docs/MANUAL.md)** · **[What's new](CHANGELOG.md)**
+**[Run it](#run-it)** · **[User manual](docs/MANUAL.md)** · **[What's new](CHANGELOG.md)**
 
 </div>
+
+> This is a copy of [falaaaaaaafel/dynoshell](https://github.com/falaaaaaaafel/dynoshell) 1.5.0 that runs straight from
+> its folder: no installer, no `hyprland.lua` to get or write, no Mako, no `playerctl`, no icon theme.
+> [What is different](CHANGELOG.md).
+
+## Run it
+
+```sh
+git clone https://github.com/lacnka/dyno.git
+cd dyno
+./dyno
+```
+
+- **Inside Hyprland** it starts next to the config you have, `hyprland.conf` or `hyprland.lua`. With a `hyprland.conf`
+  it also binds Super + Space (search), C (Control Centre), D (dashboard) and . (emoji, clipboard), unless your config
+  uses that key.
+- **In a text console** it starts Hyprland with the config that comes along, so every part of Settings works. Your
+  screens, keyboard layout and login apps are copied from your config the first time. Nothing in `~/.config/hypr` is
+  changed: start Hyprland as before and you have your old desktop.
+
+`./dyno stop` closes it, `./dyno check` lists what is missing, `./dyno help` shows the line that starts it at login.
+
+Two programs have to be on the system, because they are built for it: **Hyprland 0.55+** and **Quickshell 0.3** (on Arch
+`sudo pacman -S --needed hyprland quickshell`).
 
 A small pill at the top of the screen shows the time. Click it and it opens into everything else: Control Centre,
 calendar, weather, notifications, search, and a Settings window for the whole desktop. No config file to write.
@@ -64,58 +88,41 @@ Nothing polls while idle: everything follows events, and timers stop when nothin
 
 <sub>Pictures are drawn by the real code with sample data. Every page has its picture in the [manual](docs/MANUAL.md).</sub>
 
-## Requirements
+## Optional programs
 
-- Hyprland **0.55 or newer** in a Wayland session. DynoShell can be your whole Hyprland config, or run beside your own
-  **Lua** config (`hyprland.lua`). A `hyprland.conf` is kept and replaced only if you agree.
-- Quickshell **0.3.x**, built for the installed Qt **6.12**.
+Everything works without these, apart from the feature named: `cliphist` and `wl-clipboard` (clipboard history), `grim`
+(screenshots), `wf-recorder` (recording), `brightnessctl` or `ddcutil` (brightness), `libnotify` (reminders and battery
+notices). Volume and sounds use what PipeWire brings. [The whole list](docs/COMPATIBILITY.md#external-programs).
 
-Everything else is optional: a missing program only turns off what needs it.
-[The list](docs/MANUAL.md#what-you-need) says which program does what.
+## Install for good
 
-## Install
-
-```sh
-git clone https://github.com/falaaaaaaafel/dynoshell.git
-cd dynoshell
-scripts/check-dependencies.sh      # what is there and what is missing; installs nothing
-scripts/install.sh                 # asks before each step; --dry-run only shows them
-```
-
-Start it with `qs -c dynoshell --no-duplicate`. The installer asks before it touches your Hyprland or Mako config, and
-keeps a copy of everything it replaces.
-
-**Update:** **Settings > Updates**, or `dynoshell-update` in a terminal. **Remove:** `scripts/uninstall.sh`; your old
-Hyprland config comes back.
+Not needed for `./dyno`. `scripts/install.sh` copies the shell to `~/.config/quickshell/dynoshell` and can make it your
+Hyprland config; it asks before each step and keeps a copy of what it replaces. `scripts/uninstall.sh` undoes it.
 
 ## Documentation
 
 | | |
 |---|---|
 | [User manual](docs/MANUAL.md) | every feature and every setting, commands for the terminal, troubleshooting |
-| [Notifications with Mako](docs/MAKO.md) | how DynoShell and Mako work together |
+| [Notifications with Mako](docs/MAKO.md) | only if you want to keep using Mako |
 | [Compatibility](docs/COMPATIBILITY.md) | systems, versions, and the optional programs |
 | [Architecture](docs/ARCHITECTURE.md) and [Testing](docs/TESTING.md) | for people who read or change the code |
 
 ## Limits
 
 - One Island, on the main screen. The lock screen and the wallpaper are on every screen.
-- Hyprland only. Notifications come from [Mako](docs/MAKO.md).
+- Hyprland only.
 - Made on CachyOS (Arch). Other systems are untested.
 
 ## Help
 
-Something is wrong? Open an [issue](https://github.com/falaaaaaaafel/dynoshell/issues) and attach the file this
-writes. It holds no names, networks or places:
-
-```sh
-bash ~/.config/quickshell/dynoshell/scripts/bug-report.sh
-```
+`scripts/bug-report.sh` writes a file about this computer and the DynoShell on it; it holds no names, networks or places.
+Problems with this copy belong in [its own issues](https://github.com/lacnka/dyno/issues), not in those of the original.
 
 [CONTRIBUTING.md](CONTRIBUTING.md) explains how to change something, [SECURITY.md](SECURITY.md) how to report a security
 problem.
 
 ## License
 
-GPL-3.0-or-later, see [LICENSE](LICENSE). [NOTICE](NOTICE) lists the bundled icons and logos; each OS logo is a trademark
+DynoShell is made by [falaaaaaaafel](https://github.com/falaaaaaaafel). GPL-3.0-or-later, see [LICENSE](LICENSE). [NOTICE](NOTICE) lists the bundled icons and logos; each OS logo is a trademark
 of its owner. The default icons are based on [Lucide](https://lucide.dev) (ISC).

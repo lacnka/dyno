@@ -1,5 +1,9 @@
 # Mako integration
 
+**You do not need Mako.** DynoShell receives the notifications itself. This page is for the case that Mako already
+runs when DynoShell starts: then it stays in charge, and DynoShell reads from it. To change over, take Mako out of
+what starts with Hyprland, close it, and start DynoShell again.
+
 DynoShell reads Mako's list of current notifications (`makoctl list -j`) and
 draws its own banner and notification centre. Without further setup Mako would
 also draw its own banner, so every notification would appear twice.

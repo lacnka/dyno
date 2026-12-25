@@ -42,11 +42,3 @@ Linux Lite, SteamOS. A stored selection of a removed logo falls back as listed i
 Every logo is the property of its respective owner and is used here only to
 identify the operating system the user runs. Their inclusion does not imply
 endorsement.
-
-## System icon theme (separate concern)
-
-`shell.qml` declares `//@ pragma IconTheme MacTahoe-blue`. That line asks the
-shell to resolve *application and tray icons* from an icon theme named
-`MacTahoe-blue` **installed on the system**. It has nothing to do with the files
-in this directory, and the shell still starts (with the default icon theme) if
-that theme is not installed.

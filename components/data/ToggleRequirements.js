@@ -7,7 +7,7 @@
 // that every program named here is known to CapabilityManager).
 
 var REQUIRED = {
-    dnd: ["makoctl"],
+    dnd: [],
     caffeine: ["systemd-inhibit"],
     screenshot: ["grim", "wl-copy"],
     recording: ["wf-recorder"],

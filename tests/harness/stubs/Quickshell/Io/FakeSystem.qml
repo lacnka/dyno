@@ -9,7 +9,9 @@ QtObject {
 
     property var log: []
     property bool dndOn: false
+    property var ownModes: []                 // the same without Mako: DynoShell's own file
     property var makoModes: []                // Mako's modes other than "default" and "do-not-disturb"
+    property string notificationProgram: "mako"   // the one that runs already; "" for none
     property string notificationsJson: "[]"   // what `makoctl list -j` prints
     property var longRunning: []
 
@@ -729,6 +731,11 @@ QtObject {
                 heldReads.push({ proc: proc, text: answer })   // the answer is what Hyprland holds NOW
             else
                 finish(proc, 0, answer)
+        } else if (cmd[0] === "sh" && String(cmd[2]).indexOf("for f in /proc/[0-9]*/comm") === 0) {
+            finish(proc, 0, notificationProgram === "" ? "" : notificationProgram + "\n")
+        } else if (cmd[0] === "sh" && String(cmd[2]).indexOf("/dynoshell-modes") >= 0) {
+            if (cmd[3] === "dynoshell-modes") ownModes = cmd.slice(4)
+            finish(proc, 0, ownModes.join("\n") + "\n")
         } else if (cmd[0] === "makoctl" && cmd[1] === "mode" && cmd.length === 2) {
             finish(proc, 0, ["default"].concat(dndOn ? ["do-not-disturb"] : [], makoModes).join("\n") + "\n")
         } else if (cmd[0] === "makoctl" && cmd[1] === "list") {

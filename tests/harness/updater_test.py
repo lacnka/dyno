@@ -378,7 +378,7 @@ if [ -f {root}/hypr-ok ]; then echo ok; (qs -c dynoshell --no-duplicate) >/dev/n
     finally:
         if saved is not None:
             os.environ["DYNOSHELL_UPDATE_TEST"] = saved
-    for url, ok in (("https://github.com/falaaaaaaafel/dynoshell/releases/download/v1/a.tar.xz", True),
+    for url, ok in (("https://github.com/lacnka/dyno/releases/download/v1/a.tar.xz", True),
                     ("https://objects.githubusercontent.com/x", True),
                     ("http://github.com/x", False), ("https://example.com/x", False),
                     ("file:///tmp/x", False), ("https://github.com.evil.example/x", False)):
@@ -388,7 +388,7 @@ if [ -f {root}/hypr-ok ]; then echo ok; (qs -c dynoshell --no-duplicate) >/dev/n
         except module.UpdateError:
             accepted = False
         check(f"download rule for {url}", accepted == ok)
-    check("main is fetched from the real repository", module.GIT_URL == "https://github.com/falaaaaaaafel/dynoshell.git")
+    check("main is fetched from the real repository", module.GIT_URL == "https://github.com/lacnka/dyno.git")
     check("version order", module.version_key("1.2.10") > module.version_key("1.2.9")
           and module.version_key("1.0.0") > module.version_key("1.0.0-beta.2")
           and module.version_key("1.0.0-beta.10") > module.version_key("1.0.0-beta.2"))

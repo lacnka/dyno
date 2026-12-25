@@ -4,6 +4,34 @@
 // returns, grouping history by application, per-application mute lists and
 // action buttons. No I/O; unit-tested with Node (tests/unit/notification-model.test.cjs).
 
+// The notification program that runs already (the first of them), or nothing.
+// Read from /proc: it needs no other program, and asking one by D-Bus could
+// start it. A name in /proc has at most 15 letters.
+var PROBE_COMMAND = ["sh", "-c",
+    'for f in /proc/[0-9]*/comm; do [ -O "$f" ] || continue; read -r n < "$f" 2>/dev/null || continue; '
+    + 'case $n in mako|.mako-wrapped) echo mako; exit 0 ;; dunst|.dunst-wrapped) echo dunst; exit 0 ;; '
+    + 'swaync|.swaync-wrapped) echo swaync; exit 0 ;; fnott) echo fnott; exit 0 ;; esac; done; exit 0']
+
+// One of Quickshell's own notifications as `makoctl list -j` has it.
+function fromServer(n) {
+    var actions = {}
+
+    Array.prototype.forEach.call(n.actions || [], function (a) { actions[a.identifier] = a.text })
+
+    return { id: n.id, app_name: n.appName, app_icon: n.appIcon || n.image || n.desktopEntry || "",
+        summary: n.summary, body: n.body, urgency: Number(n.urgency), actions: actions,
+        kept: n.lastGeneration === true }
+}
+
+// The oldest ones above the number that is kept; urgent ones stay.
+var KEPT = 100
+
+function surplus(list) {
+    return list.length <= KEPT ? [] : list.filter(function (n) { return !isCritical(n) })
+        .sort(function (a, b) { return Number(a.id) - Number(b.id) })
+        .slice(0, list.length - KEPT)
+}
+
 function appKey(name) {
     return String(name || "").trim().toLowerCase()
 }
@@ -299,7 +327,8 @@ function audibleCandidates(items, mutedText) {
 
 function bannerCandidates(items, mutedText, dnd) {
     return (Array.isArray(items) ? items : []).filter(function (item) {
-        if (isMuted(mutedText, item.app))
+        // `kept`: it was there before DynoShell reloaded.
+        if (item.kept === true || isMuted(mutedText, item.app))
             return false
 
         return !dnd || isCritical(item)

@@ -1,5 +1,23 @@
 # Changelog
 
+## dyno - 2026-12-25
+
+Changes of this copy (github.com/lacnka/dyno) to DynoShell 1.5.0.
+
+### Added
+- **`./dyno`** runs the shell from its folder. In a text console it starts Hyprland with the config that comes along
+  (`~/.local/state/dynoshell/session.lua`); nothing in `~/.config/hypr` is read by Hyprland then, or changed.
+- **DynoShell receives the notifications itself.** Mako and `dbus-monitor` are not needed any more. When Mako runs
+  already it is used as before.
+- `qs ipc call media play`, `next` and `previous`. The media keys use it, so `playerctl` is not needed.
+- With a `hyprland.conf`, `./dyno` binds the four main shortcuts, on keys that are free.
+
+### Changed
+- App and tray icons come from the icon theme of the system; `MacTahoe-blue` is not asked for any more. Settings >
+  Icons still has the choice.
+- The installer asks about Mako only when it is installed.
+- Updates come from github.com/lacnka/dyno. A DynoShell that runs from its folder is updated with `git pull`.
+
 ## 1.5.0 - 2026-12-25
 
 A new Weather popup, Settings by keyboard alone, and about a hundred bugs found and fixed in two rounds of checking

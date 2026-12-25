@@ -21,7 +21,7 @@ Item {
         property int caffeineAutoStopMinutes: 0
     }
 
-    QuickToggleManager { id: toggles; settings: fakeSettings }
+    QuickToggleManager { id: toggles; settings: fakeSettings; usesMako: notifications.usesMako }
 
     NotificationManager {
         id: notifications

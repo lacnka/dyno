@@ -129,13 +129,19 @@ The current version is **1.5.0** (it is written in the file `VERSION`).
 
 ![DynoShell: the Island with the pills beside it, the Control Centre, the Calendar and the Weather popup](images/hero-dark.webp)
 
+### The short way: run it from its folder
+
+`./dyno` in the folder of DynoShell starts it, with nothing installed and nothing in `~/.config/hypr` changed. The
+[README](../README.md#run-it) says what it does inside Hyprland and in a text console. The rest of this chapter is for
+installing it for good.
+
 ### What you need
 
 You need these three things. Without them DynoShell does not run.
 
 | You need | Notes |
 |---|---|
-| Hyprland **0.55 or newer**, with the **Lua** config file (`~/.config/hypr/hyprland.lua`) | No Lua config, or still an old `hyprland.conf`? Let DynoShell be your Hyprland config: the installer asks, and **Settings > Hyprland** offers it later. Your old file is kept. |
+| Hyprland **0.55 or newer** | `./dyno` in a text console brings the Lua config that every setting needs. To install it for good instead, let DynoShell be your Hyprland config: the installer asks, and **Settings > Hyprland** offers it later. Your old file is kept. |
 | Quickshell **0.3.x**, built for Qt **6.12** | Quickshell gives you the `qs` command. |
 | A Wayland session | DynoShell shows one Island, on the main screen. Several monitors are not supported yet. |
 
@@ -150,7 +156,8 @@ table below shows which program each feature uses.
 | `hyprctl`, `hyprlock`, `hyprshutdown` | Keyboard layouts, locking with hyprlock, logging out |
 | `systemctl`, `systemd-inhibit` | Shut down, restart and sleep; Caffeine |
 | `getent` | Your full name on the lock screen (without it, your user name is shown) |
-| `makoctl`, `dbus-monitor` | The notification list, dismissing, Do Not Disturb and live updates (Mako only) |
+| `makoctl`, `dbus-monitor` | Only when Mako runs already. Otherwise DynoShell receives the notifications itself |
+| `notify-send` | Reminders and battery notices |
 | `wl-paste`, `wl-copy`, `cliphist` | Clipboard history; copying a screenshot |
 | `grim`, `wf-recorder`, `pactl` | Screenshot, screen recording, the microphone for recordings |
 | `wpctl`, `brightnessctl` | The volume and brightness sliders in the Control Centre |
@@ -160,8 +167,7 @@ table below shows which program each feature uses.
 | `python3` | Settings > Updates and the `dynoshell-update` command |
 | `git` | Updates that follow the main branch |
 
-DynoShell also uses an icon theme called `MacTahoe-blue` for tray and app icons. It is not included. Install it from
-your system's packages, or icons may look different.
+Tray and app icons come from the icon theme of your system. **Settings > Icons** has the choice.
 
 The Weather popup gets its data from the internet (the free Open-Meteo service), so it needs a network connection.
 
@@ -181,8 +187,8 @@ found).
 2. Download DynoShell with git and go into its folder:
 
    ```sh
-   git clone https://github.com/falaaaaaaafel/dynoshell.git
-   cd dynoshell
+   git clone https://github.com/lacnka/dyno.git
+   cd dyno
    ```
 
 3. Check what is installed (optional, changes nothing):
@@ -599,7 +605,7 @@ Control Centre, inside lists, and on the time field of the reminder form.
 - **No tray pill.** No app shows a tray icon, or it is turned off in Settings.
 - **The red microphone dot never shows.** It uses `pactl`. If `pactl subscribe` keeps stopping, DynoShell turns the
   dot off.
-- **Tray icons look wrong or empty.** Install the `MacTahoe-blue` icon theme.
+- **Tray icons look wrong or empty.** Choose another icon theme in **Settings > Icons**.
 
 ## Popups
 
@@ -655,7 +661,7 @@ From top to bottom:
 
    | Tile | What it does | Needs |
    |---|---|---|
-   | **Do Not Disturb** (moon) | Holds notification banners. Highlighted while on. | `makoctl` |
+   | **Do Not Disturb** (moon) | Holds notification banners. Highlighted while on. | nothing |
    | **Caffeine** (cup) | Keeps the computer from going idle (no automatic sleep or screen lock). Highlighted while on. | `systemd-inhibit` |
    | **Screenshot** | Takes a picture of the whole screen, saves it and copies it to the clipboard. | `grim`, `wl-copy` |
    | **Screen Recording** | Starts or stops a screen recording. Right click for options. | `wf-recorder` |
@@ -1121,7 +1127,6 @@ on.
 - **No banners at all after a crash.** Mako kept DynoShell's mode. Run `makoctl mode -r dynoshell`. The next start of
   DynoShell sets it again correctly.
 - **Notifications disappear from the centre.** Mako expired them. Set `default-timeout=0` in the Mako config.
-- **Do Not Disturb does nothing.** It needs `makoctl`.
 
 ### Spotlight
 
@@ -5047,7 +5052,6 @@ The optional programs and what each one is for:
 | systemctl | Shut down, restart and sleep |
 | getent | Full name on the lock screen |
 | systemd-inhibit | Caffeine |
-| makoctl | Notifications and Do Not Disturb |
 | dbus-monitor | Live notification updates |
 | wl-paste | Clipboard history |
 | wl-copy | Clipboard and screenshot copy |
@@ -5057,7 +5061,6 @@ The optional programs and what each one is for:
 | pactl | Recording microphone |
 | wpctl | Volume slider |
 | brightnessctl | Brightness slider and keys (built-in panel) |
-| playerctl | Play, pause and track keys |
 | ddcutil | Brightness slider and keys (external monitors) |
 | lspci | GPU name in Dashboard |
 | localsend | LocalSend |
@@ -5497,8 +5500,7 @@ Fixed in 1.0.0. It used to crash (Quickshell closed with "Aborted") when the sca
 scale such as 1.25 or 1.6. Update DynoShell.
 
 **Some icons in the tray are missing.**
-DynoShell uses the `MacTahoe-blue` icon theme for tray and app icons. It is not included. Install it from your
-distribution.
+They come from the icon theme of your system. Choose another one in **Settings > Icons**.
 
 **A feature does nothing at all.**
 Many features need an extra program. Open **Settings > About > DynoShell** and read "Optional tools not found:", or

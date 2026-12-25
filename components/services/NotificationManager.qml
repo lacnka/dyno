@@ -8,6 +8,60 @@ QtObject {
     id: root
 
     // =================================
+    // WHO RECEIVES THE NOTIFICATIONS
+    // =================================
+
+    // DynoShell does it itself (NotificationDaemon.qml). Only when Mako runs
+    // already are they read from there, as before. The name of the one that was
+    // found at the start; "none", or "" until that is known.
+    property string program: ""
+    readonly property bool usesMako: root.program === "mako"
+    readonly property bool builtIn: root.program !== "" && !root.usesMako
+
+    readonly property var daemonProbe: Command {
+        command: NotificationModel.PROBE_COMMAND
+        running: true
+
+        stdout: StdioCollector {
+            id: daemonFound
+        }
+
+        onExited: root.begin(String(daemonFound.text).trim() || "none")
+    }
+
+    readonly property var server: Loader {
+        active: root.builtIn
+        sourceComponent: NotificationDaemon {}
+        // The first look: what is there already raises no banner.
+        onLoaded: root.refresh()
+    }
+
+    readonly property var serverEvents: Connections {
+        target: root.server.item
+
+        function onChanged() {
+            root.refreshDebounceTimer.restart()
+        }
+    }
+
+    function begin(name) {
+        if (root.program !== "")
+            return
+
+        root.program = name
+
+        if (root.usesMako) {
+            root.checkMakoConfig()
+            root.applySuppression()
+            root.notificationMonitor.running = true
+        } else if (name !== "none") {
+            console.warn("[NotificationCentre]", name + " receives the notifications. DynoShell does as soon as it is closed.")
+        }
+
+        Qt.callLater(root.refresh)
+    }
+
+    // =================================
     // NOTIFICATION STATE
     // =================================
 
@@ -85,7 +139,7 @@ QtObject {
     readonly property string makoConfigPath: MakoConfig.configPath(root.configHome)
 
     function checkMakoConfig() {
-        if (!root.configHome || makoConfigRead.running)
+        if (!root.usesMako || !root.configHome || makoConfigRead.running)
             return
 
         makoConfigRead.command = MakoConfig.readCommand(root.makoConfigPath)
@@ -154,17 +208,18 @@ QtObject {
     }
 
     onSuppressDaemonBannersChanged: {
-        if (root.initialized)
+        if (root.usesMako)
             root.applySuppression()
     }
-
-    property bool initialized: false
 
     // =================================
     // NOTIFICATION ACTIONS
     // =================================
 
     function invokeAction(notificationId, actionKey) {
+        if (root.builtIn)
+            return root.server.item !== null && root.server.item.invoke(notificationId, String(actionKey))
+
         const command = NotificationModel.invokeCommand(notificationId, actionKey)
 
         if (command === null || invokeProcess.running)
@@ -203,6 +258,12 @@ QtObject {
     // =================================
 
     function refresh() {
+        if (!root.usesMako) {
+            if (root.server.item)
+                root.take(root.server.item.list())
+            return
+        }
+
         if (refreshProcess.running) {
             refreshQueued = true
             return
@@ -228,8 +289,13 @@ QtObject {
         // Always stop pending auto-hide.
         bannerAutoHideTimer.stop()
 
+        const shown = root.bannerNotification
+
         root.bannerVisible = false
         root.bannerNotification = null
+
+        if (shown && root.server.item)
+            root.server.item.dropTransient(shown.id)
     }
 
     function clearAll() {
@@ -242,6 +308,11 @@ QtObject {
         root.closeBanner()
 
         root.dismissQueue = []
+
+        if (root.builtIn) {
+            root.server.item.dismissAll()
+            return
+        }
 
         clearProcess.running = true
     }
@@ -259,6 +330,11 @@ QtObject {
             && Number(root.bannerNotification.id) === id
         ) {
             root.closeBanner()
+        }
+
+        if (root.builtIn) {
+            root.server.item.dismiss(id)
+            return
         }
 
         root.dismissQueue = root.dismissQueue.concat([id])
@@ -305,6 +381,53 @@ QtObject {
         onTriggered: root.refresh()
     }
 
+    // The whole list as it is now, from DynoShell's own server or from Mako.
+    function take(list) {
+        // Identify newly received notification IDs.
+        const previousIds = new Set(root.notifications.map(item => String(item.id)))
+
+        // History: newest first, grouped by application.
+        const arranged = NotificationModel.arrange(list)
+
+        const newNotifications = arranged.filter(item => !previousIds.has(String(item.id)))
+        // An application may replace its notification: it shows again, without a sound.
+        const changed = NotificationModel.changedItems(arranged, root.notifications)
+
+        root.notifications = arranged
+
+        // No banner for the initial snapshot or muted applications.
+        const bannerCandidates = NotificationModel.bannerCandidates(
+            changed,
+            root.mutedAppsText,
+            root.dndActive
+        )
+
+        if (
+            root.initialSnapshotLoaded
+            && bannerCandidates.length > 0
+        ) {
+            // `arranged` is newest first within an application;
+            // show the highest id overall.
+            root.bannerNotification = bannerCandidates.reduce(
+                (latest, item) =>
+                    Number(item.id) > Number(latest.id) ? item : latest
+            )
+
+            root.bannerVisible = true
+
+            // Restart timeout for every incoming notification.
+            root.bannerAutoHideTimer.restart()
+        }
+
+        if (root.initialSnapshotLoaded) {
+            const audible = NotificationModel.audibleCandidates(newNotifications, root.mutedAppsText)
+            if (audible.length > 0)
+                root.arrived(String(audible[0].app || ""))
+        }
+
+        root.initialSnapshotLoaded = true
+    }
+
     // =================================
     // LIST PROCESS
     // =================================
@@ -324,49 +447,7 @@ QtObject {
                         throw new Error("Mako returned an invalid notification list.")
                     }
 
-                    // Identify newly received notification IDs.
-                    const previousIds = new Set(root.notifications.map(item => String(item.id)))
-
-                    // History: newest first, grouped by application.
-                    const arranged = NotificationModel.arrange(parsed)
-
-                    const newNotifications = arranged.filter(item => !previousIds.has(String(item.id)))
-                    // An application may replace its notification: it shows again, without a sound.
-                    const changed = NotificationModel.changedItems(arranged, root.notifications)
-
-                    root.notifications = arranged
-
-                    // No banner for the initial snapshot or muted applications.
-                    const bannerCandidates = NotificationModel.bannerCandidates(
-                        changed,
-                        root.mutedAppsText,
-                        root.dndActive
-                    )
-
-                    if (
-                        root.initialSnapshotLoaded
-                        && bannerCandidates.length > 0
-                    ) {
-                        // `arranged` is newest first within an application;
-                        // show the highest id overall.
-                        root.bannerNotification = bannerCandidates.reduce(
-                            (latest, item) =>
-                                Number(item.id) > Number(latest.id) ? item : latest
-                        )
-
-                        root.bannerVisible = true
-
-                        // Restart timeout for every incoming notification.
-                        root.bannerAutoHideTimer.restart()
-                    }
-
-                    if (root.initialSnapshotLoaded) {
-                        const audible = NotificationModel.audibleCandidates(newNotifications, root.mutedAppsText)
-                        if (audible.length > 0)
-                            root.arrived(String(audible[0].app || ""))
-                    }
-
-                    root.initialSnapshotLoaded = true
+                    root.take(parsed)
 
                 } catch (error) {
 
@@ -507,7 +588,8 @@ QtObject {
             "type='signal',sender='org.freedesktop.Notifications',path='/fr/emersion/Mako',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',arg0='fr.emersion.Mako'"
         ]
 
-        running: true
+        // Started by begin(), and only for Mako.
+        running: false
 
         stdout: SplitParser {
             onRead: data => {
@@ -591,18 +673,13 @@ QtObject {
     }
 
     // =================================
-    // INITIALIZATION
+    // THE END
     // =================================
-
-    Component.onCompleted: {
-        root.initialized = true
-        root.applySuppression()
-        Qt.callLater(root.refresh)
-    }
 
     Component.onDestruction: {
         // Give the banners back to Mako when the shell exits.
-        Quickshell.execDetached(NotificationModel.suppressCommand(false))
+        if (root.usesMako)
+            Quickshell.execDetached(NotificationModel.suppressCommand(false))
 
         root.suppressionRecheck.stop()
         root.monitorRecoveryEnabled = false

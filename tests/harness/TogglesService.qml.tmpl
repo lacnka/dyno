@@ -51,7 +51,7 @@ Item {
         return notices.length ? notices[notices.length - 1] : ""
     }
 
-    QuickToggleManager { id: mgr; settings: fakeSettings }
+    QuickToggleManager { id: mgr; settings: fakeSettings; usesMako: true }
 
     function toggles() {
         return FakeSystem.log.filter(l => /^makoctl mode -[ar] do-not-disturb/.test(l)).length

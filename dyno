@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+# Runs DynoShell straight from this folder. Nothing is installed, and no
+# hyprland.lua, Mako config or icon theme has to be downloaded or written.
+#
+#   ./dyno          inside Hyprland: starts the shell next to your own config
+#                   in a text console: starts Hyprland with the config that comes along
+#   ./dyno stop     closes the shell
+#   ./dyno check    what is there and what is missing; changes nothing
+#   ./dyno help
+#
+# Your files in ~/.config/hypr are never changed by this. What DynoShell keeps is
+# in ~/.config/dynoshell and ~/.local/state/dynoshell.
+set -euo pipefail
+
+HERE="$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd)"
+CONFIG_SCRIPT="$HERE/scripts/hyprland-config.sh"
+
+say() { printf '%s\n' "$1"; }
+fail() { printf '%s\n' "$1" >&2; exit 1; }
+
+# The two programs that cannot be part of a folder: they are built for the system.
+need() { # need <program>...
+    local missing=() name
+    for name in "$@"; do command -v "$name" >/dev/null 2>&1 || missing+=("$name"); done
+    [[ ${#missing[@]} -gt 0 ]] || return 0
+
+    say "Not installed: ${missing[*]}" >&2
+    if command -v pacman >/dev/null 2>&1; then
+        say "Install both with:  sudo pacman -S --needed hyprland quickshell" >&2
+    else
+        say "DynoShell needs Hyprland 0.55 or newer (https://wiki.hypr.land) and Quickshell 0.3 (https://quickshell.org)." >&2
+    fi
+    exit 1
+}
+
+in_hyprland() { [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] && hyprctl version >/dev/null 2>&1; }
+
+# Is this key free? `hyprctl binds` in $1; 64 is SUPER.
+is_free() { # is_free <binds> <key>
+    ! awk -v want="$2" '
+        /^bind/ { mask = "" }
+        $1 == "modmask:" { mask = $2 }
+        $1 == "key:" && mask == 64 && tolower($2) == tolower(want) { found = 1 }
+        END { exit !found }' <<<"$1"
+}
+
+# A hyprland.conf cannot take the shortcuts that DynoShell hands over as Lua, so
+# the main ones are bound here. A key that your config uses stays yours.
+bind_keys() {
+    local binds shell key popup answer
+    binds="$(hyprctl binds 2>/dev/null)" || return 0
+    shell="'${HERE//\'/\'\\\'\'}'"
+
+    while read -r key popup; do
+        # Bound by an earlier start.
+        if grep -qF "description: DynoShell: $popup" <<<"$binds"; then continue; fi
+        if ! is_free "$binds" "$key"; then
+            say "SUPER + $key is used by your config and stays as it is ($popup)."
+            continue
+        fi
+        answer="$(hyprctl keyword bindd "SUPER, $key, DynoShell: $popup, exec, qs -p $shell ipc call island toggle $popup" 2>&1)" || true
+        if [[ "$answer" == ok* ]]; then say "SUPER + $key: $popup"; else say "SUPER + $key could not be set: $answer"; fi
+    done <<'KEYS'
+space spotlight
+C control-centre
+D dashboard
+period input
+KEYS
+}
+
+start_in_hyprland() {
+    local status
+    need qs
+    status="$(sh "$CONFIG_SCRIPT" status 2>/dev/null || true)"
+    qs -p "$HERE" --no-duplicate --daemonize
+    say "DynoShell runs. Click the pill at the top of the screen."
+    if grep -qx 'provider=conf' <<<"$status"; then
+        bind_keys
+        say "Window settings and more shortcuts need Lua: log out and run $HERE/dyno in a text console, or see Settings > Hyprland."
+    fi
+}
+
+start_session() {
+    local config found
+    [[ -z "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]] \
+        || fail "DynoShell works in Hyprland only. Log out, open a text console (Ctrl+Alt+F3), sign in and run: $HERE/dyno"
+    need Hyprland qs
+
+    found="$(Hyprland --version 2>/dev/null | sed -n 's/^Hyprland v\{0,1\}\([0-9][0-9.]*\).*/\1/p' | head -n 1)"
+    if [[ "$found" =~ ^0\.([0-9]+) && "${BASH_REMATCH[1]}" -lt 55 ]]; then
+        fail "This is Hyprland $found. DynoShell needs 0.55 or newer."
+    fi
+
+    config="$(sh "$CONFIG_SCRIPT" session)" || exit 1
+    if command -v start-hyprland >/dev/null 2>&1; then
+        exec start-hyprland -- --config "$config"
+    fi
+    exec Hyprland --config "$config"
+}
+
+case "${1:-start}" in
+    start) if in_hyprland; then start_in_hyprland; else start_session; fi ;;
+    stop) need qs; qs -p "$HERE" kill ;;
+    check) exec bash "$HERE/scripts/check-dependencies.sh" ;;
+    help|-h|--help)
+        sed -n '2,/^set -/p' "${BASH_SOURCE[0]}" | sed -e '/^set -/d' -e 's/^# \{0,1\}//'
+        say ""
+        say "To start it with your own Hyprland config, add one line to it:"
+        say "  hyprland.conf:  exec-once = $HERE/dyno"
+        say "  hyprland.lua:   hl.on(\"hyprland.start\", function() hl.exec_cmd(\"$HERE/dyno\") end)"
+        ;;
+    *) fail "Unknown: $1 (see ./dyno help)" ;;
+esac

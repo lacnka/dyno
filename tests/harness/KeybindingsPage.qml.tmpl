@@ -207,7 +207,7 @@ PREFS_PROPS
         { name: "print-needs-no-modifier", run: () => { focusField("screenshot"); keyRequested(0x01000009, 0) } },
         { name: "terminal-is-bound", run: () => { mgr.setBinding("terminal", "SUPER+Return") } },
         { name: "another-terminal", run: () => { mgr.terminal = "foot" } },
-        { name: "missing-program-is-said", run: () => { page.capabilities = ({ isMissing: name => name === "playerctl" }) } }
+        { name: "missing-program-is-said", run: () => { page.capabilities = ({ isMissing: name => name === "brightnessctl" || name === "ddcutil" }) } }
     ]
 
     property int index: -1

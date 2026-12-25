@@ -227,7 +227,7 @@ Column {
         width: parent.width
         textFormat: Text.PlainText
         wrapMode: Text.WordWrap
-        text: "Updates come only from github.com/falaaaaaaafel/dynoshell. Your settings are backed up before each one, "
+        text: "Updates come only from github.com/lacnka/dyno. Your settings are backed up before each one, "
             + "and if the new version does not start within 30 seconds the one before comes back by itself. "
             + "In a terminal: dynoshell-update, dynoshell-update --status, dynoshell-update --rollback."
         color: root.settings.popupColors.common.secondaryText

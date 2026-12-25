@@ -90,7 +90,7 @@ Item {
         if (!icon)
             return root.bundledNotificationIcon
 
-        if (icon.startsWith("/") || icon.startsWith("file://") || icon.startsWith("qrc:/"))
+        if (icon.startsWith("/") || icon.startsWith("file://") || icon.startsWith("qrc:/") || icon.startsWith("image://"))
             return icon
 
         const themeIcon = root.settings.appIconUrl(icon, true)

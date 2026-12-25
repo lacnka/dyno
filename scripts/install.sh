@@ -510,6 +510,12 @@ configure_mako() {
         return
     fi
 
+    if [[ "$MAKO" == ask ]] && ! command -v makoctl >/dev/null 2>&1; then
+        ok "Mako is not installed and not needed: DynoShell receives the notifications itself."
+        progress "$CURRENT_STEP" "$TOTAL_STEPS"
+        return
+    fi
+
     warn "Mako config lacks: ${missing[*]} - without it every notification shows twice."
     if ask "Append the missing sections to $MAKO_CONFIG? (a backup is kept)" y "$MAKO"; then
         if [[ "$DRY_RUN" == 1 ]]; then

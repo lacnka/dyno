@@ -10,7 +10,7 @@ Options: --channel stable|main  --json  --auto (the daily check: skips on a mete
 connection or when checked in the last day)  --restart now|login  --no-restart
 
 How it stays safe:
-  * It only talks to github.com/falaaaaaaafel/dynoshell over HTTPS.
+  * It only talks to github.com/lacnka/dyno over HTTPS.
   * Stable releases must come with an archive whose SHA-256 matches the published
     one; the main branch is fetched with git and must move forward only (a
     rewritten history is refused).
@@ -43,7 +43,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-REPO = "falaaaaaaafel/dynoshell"
+REPO = "lacnka/dyno"
 GIT_URL = f"https://github.com/{REPO}.git"
 RELEASES_URL = f"https://api.github.com/repos/{REPO}/releases?per_page=20"
 DOWNLOAD_HOSTS = {"github.com", "api.github.com", "objects.githubusercontent.com",
@@ -76,6 +76,13 @@ if TEST:
 
 class UpdateError(Exception):
     """A problem to show the user in plain words."""
+
+
+def own_folder() -> Path | None:
+    """The folder this DynoShell runs from when it was never installed (`dyno`). An
+    update would put a second copy next to it, which is not the one that runs."""
+    tree = Path(__file__).resolve().parents[1]
+    return None if TEST or tree == TARGET.resolve() or not (tree / "dyno").is_file() else tree
 
 
 class Busy(UpdateError):
@@ -652,6 +659,12 @@ def main(argv: list[str]) -> int:
         elif args.confirm:
             result = confirm()
         else:
+            folder = own_folder()
+            if folder and args.auto:
+                report(state(), args.json)
+                return 0
+            if folder:
+                raise UpdateError(f"DynoShell runs from its own folder. To update it: git -C {folder} pull")
             with Lock():
                 if args.apply:
                     result = apply("none" if args.no_restart else args.restart)

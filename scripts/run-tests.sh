@@ -73,7 +73,7 @@ qt() {
 
 qt "harness: popup scenarios" run.py
 
-for service in weather toggles levels config notification keybindings power connectivity input_options input_layouts language network_details lock_screen privacy workspace audio_devices display wallpaper date_time power_automation update reminder sound alarm title_bar hyprland_config media; do
+for service in weather toggles levels config notification keybindings power connectivity input_options input_layouts language network_details lock_screen notification_builtin privacy workspace audio_devices display wallpaper date_time power_automation update reminder sound alarm title_bar hyprland_config media; do
     qt "service: $service" "${service}_service_test.py"
 done
 
@@ -115,6 +115,7 @@ if [ -x tests/install-test.sh ]; then
     run "installer sandbox" bash tests/install-test.sh
 fi
 
+run "dyno: runs from its folder (temporary home)" bash tests/dyno-test.sh
 run "bug report: nothing private in it" bash tests/bug-report-test.sh
 
 echo

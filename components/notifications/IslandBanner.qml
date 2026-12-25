@@ -97,7 +97,7 @@ Item {
         if (!icon)
             return root.bundledIcon
 
-        if (icon.startsWith("/") || icon.startsWith("file://") || icon.startsWith("qrc:/"))
+        if (icon.startsWith("/") || icon.startsWith("file://") || icon.startsWith("qrc:/") || icon.startsWith("image://"))
             return icon
 
         const resolved = root.settings.appIconUrl(icon, true)

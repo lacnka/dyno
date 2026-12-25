@@ -1,5 +1,4 @@
 //@ pragma UseQApplication
-//@ pragma IconTheme MacTahoe-blue
 import Quickshell
 import QtQuick
 import Quickshell.Io
@@ -311,6 +310,23 @@ PanelWindow {
 
         function set(percent: int): void {
             levelsBackend.setBrightness(percent)
+        }
+    }
+
+    //   qs ipc call media play | next | previous
+    IpcHandler {
+        target: "media"
+
+        function play(): void {
+            mediaBackend.togglePlayback()
+        }
+
+        function next(): void {
+            mediaBackend.next()
+        }
+
+        function previous(): void {
+            mediaBackend.previous()
         }
     }
 
@@ -1449,6 +1465,7 @@ PanelWindow {
         id: quickToggleBackend
 
         settings: appSettings
+        usesMako: notificationBackend.usesMako
     }
 
     // =================================

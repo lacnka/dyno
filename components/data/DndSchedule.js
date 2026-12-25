@@ -12,6 +12,16 @@ var QUERY_COMMAND = ["makoctl", "mode"]
 // keeps it with the mode itself, so a restart of DynoShell does not forget it.
 var SCHEDULE_MODE = "dynoshell-schedule"
 
+// Without Mako the same words are kept in a file, which is gone after the logout
+// as Mako's modes are.
+var FILE = 'f="${XDG_RUNTIME_DIR:?}/dynoshell-modes"; '
+var OWN_QUERY_COMMAND = ["sh", "-c", FILE + 'cat "$f" 2>/dev/null; exit 0']
+
+function ownCommand(on, bySchedule) {
+    return ["sh", "-c", FILE + 'printf "%s\\n" "$@" > "$f"', "dynoshell-modes"]
+        .concat(on ? [MODE] : [], on && bySchedule ? [SCHEDULE_MODE] : [])
+}
+
 // Turns Do Not Disturb on or off, whatever it was before.
 function command(on, bySchedule) {
     return ["makoctl", "mode", on ? "-a" : "-r", MODE, on && bySchedule ? "-a" : "-r", SCHEDULE_MODE]

@@ -37,10 +37,6 @@ check_command getent     optional "full name on the DynoShell lock screen"
 check_command systemd-inhibit optional "Control Centre > Caffeine"
 check_command lspci      optional "GPU line in System Dashboard"
 
-printf '\nNotifications (Mako)\n'
-check_command makoctl    optional "notification list, dismiss and Do Not Disturb"
-check_command dbus-monitor optional "live notification updates"
-
 printf '\nClipboard and input\n'
 check_command wl-paste   optional "clipboard history capture"
 check_command wl-copy    optional "clipboard / screenshot copy"
@@ -56,7 +52,6 @@ check_command paplay     optional "ringtones and sounds without PipeWire"
 printf '\nVolume and brightness\n'
 check_command wpctl      optional "Control Centre volume slider (PipeWire/WirePlumber)"
 check_command brightnessctl optional "Control Centre brightness slider and brightness keys (built-in panel)"
-check_command playerctl  optional "play, pause and track keys (Settings > Keyboard > Shortcuts)"
 check_command ddcutil optional "Control Centre brightness slider and brightness keys (external monitors, DDC/CI)"
 
 printf '\nUpdates\n'
@@ -66,21 +61,6 @@ check_command git        optional "updates from the main branch"
 printf '\nOptional integrations\n'
 check_command localsend  optional "Control Centre > LocalSend"
 check_command qmllint    optional "development only: static QML checks"
-
-printf '\nIcon theme\n'
-# shell.qml pins "MacTahoe-blue" for tray/application icons. This is a SYSTEM
-# icon theme and is not bundled (OS logos are bundled in assets/os-logos).
-theme_found=0
-for dir in "${XDG_DATA_HOME:-$HOME/.local/share}/icons" "$HOME/.icons" /usr/share/icons; do
-    if [[ -d "$dir/MacTahoe-blue" ]]; then
-        printf 'FOUND    %-16s %s\n' "MacTahoe-blue" "$dir/MacTahoe-blue"
-        theme_found=1
-        break
-    fi
-done
-if [[ "$theme_found" == 0 ]]; then
-    printf 'OPTIONAL %-16s not found: system-tray and application icons may not resolve (install it or change the pragma in shell.qml)\n' "MacTahoe-blue"
-fi
 
 if command -v qs >/dev/null 2>&1; then
     printf '\nQuickshell version:\n'

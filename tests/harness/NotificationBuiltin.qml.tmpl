@@ -1,0 +1,94 @@
+import QtQuick
+import Quickshell.Io
+import "project/components/services"
+
+// The REAL NotificationManager, NotificationDaemon and QuickToggleManager with no
+// other notification program: Quickshell's server is the only fake.
+Item {
+    id: stage
+    signal finished()
+
+    QtObject {
+        id: fakeSettings
+        property bool dndScheduleEnabled: false
+        property string dndScheduleStart: "22:00"
+        property string dndScheduleEnd: "07:00"
+        property int caffeineAutoStopMinutes: 0
+    }
+
+    property var toggles: null
+    property var mgr: null
+    property var heard: []
+    property var invoked: []
+    property var posted: ({})
+
+    Component { id: togglesMaker; QuickToggleManager { settings: fakeSettings; usesMako: stage.mgr !== null && stage.mgr.usesMako } }
+    Component {
+        id: mgrMaker
+        NotificationManager {
+            dndActive: stage.toggles !== null && stage.toggles.dndEnabled
+            configHome: "/home/me/.config"
+            onArrived: app => stage.heard = stage.heard.concat([app])
+        }
+    }
+
+    // The server inside NotificationDaemon.
+    function server() {
+        const all = mgr.server.item.data.concat(Array.from(mgr.server.item.resources))
+        return all.find(o => o.keepOnReload !== undefined)
+    }
+    function post(id, app, more) {
+        posted[id] = server().post(Object.assign({ id: id, appName: app, summary: "s" + id }, more))
+    }
+
+    function snap(label) {
+        console.log("RESULT " + JSON.stringify({
+            label: label, builtIn: mgr.builtIn, dnd: toggles.dndEnabled, banner: mgr.bannerVisible,
+            bannerId: mgr.bannerNotification ? mgr.bannerNotification.id : -1,
+            bannerText: mgr.bannerNotification ? mgr.bannerNotification.summary : "",
+            ids: mgr.notifications.map(n => n.id).slice(0, 5).join(","), count: mgr.notifications.length,
+            icon: mgr.notifications.length > 0 ? String(mgr.notifications[0].app_icon) : "",
+            actions: mgr.notifications.length > 0 ? mgr.notifications[0].actions.map(a => a.key + "=" + a.label).join(",") : "",
+            heard: heard.join(","), invoked: invoked.join(","),
+            mako: FakeSystem.log.filter(l => /makoctl|dbus-monitor|mako\/config/.test(l)).length
+        }))
+    }
+
+    property var steps: [
+        { name: "start", run: () => {} },
+        { name: "first-has-a-banner", run: () => post(1, "Mail", { desktopEntry: "org.mail.App" }) },
+        { name: "actions", run: () => post(2, "Chat", { image: "image://qsimage/7", actions: [
+            { identifier: "default", text: "Open", invoke: () => {} },
+            { identifier: "yes", text: "Accept", invoke: () => stage.invoked = stage.invoked.concat(["yes"]) }] }) },
+        { name: "action-invoked", run: () => { mgr.invokeAction(2, "yes"); mgr.invokeAction(2, "no-such"); mgr.invokeAction(99, "yes") } },
+        { name: "replaced", run: () => { mgr.closeBanner(); posted[1].summary = "again"; posted[1].summaryChanged.emit() } },
+        { name: "dnd-on", run: () => toggles.toggleDnd() },
+        { name: "dnd-holds-banner", run: () => post(3, "Mail") },
+        { name: "critical-breaks-through", run: () => post(4, "Alarm", { urgency: 2 }) },
+        { name: "dnd-off", run: () => { mgr.closeBanner(); toggles.toggleDnd() } },
+        { name: "app-takes-it-back", run: () => { posted[3].close(3) } },
+        { name: "dismiss-one", run: () => mgr.dismissNotification(4) },
+        { name: "transient-shown", run: () => post(5, "Player", { transient: true }) },
+        { name: "transient-gone", run: () => mgr.closeBanner() },
+        { name: "clear-all", run: () => mgr.clearAll() },
+        { name: "from-before-a-reload", run: () => post(6, "Mail", { lastGeneration: true }) },
+        { name: "many", run: () => { for (let i = 10; i < 130; i++) post(i, "Spam", i === 10 ? { urgency: 2 } : {}) } }
+    ]
+
+    property int index: -1
+    Timer { id: pump; interval: 200; onTriggered: { stage.snap(stage.steps[stage.index].name); stage.next() } }
+
+    function next() {
+        index++
+        if (index >= steps.length) { console.log("HARNESS_DONE"); finished(); return }
+        steps[index].run()
+        pump.restart()
+    }
+
+    Component.onCompleted: {
+        FakeSystem.notificationProgram = ""
+        toggles = togglesMaker.createObject(stage)
+        mgr = mgrMaker.createObject(stage)
+        Qt.callLater(next)
+    }
+}

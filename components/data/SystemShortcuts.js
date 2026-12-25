@@ -10,7 +10,8 @@
 // An action has an `exec`, a fixed command line, or `terminal: true`. An app
 // the person chose is an action too: its id holds its name and command.
 //   ipc        DynoShell is asked first, and `exec` is for when it does not run
-//              (the brightness: only DynoShell knows the external monitors, R78)
+//              (the brightness: only DynoShell knows the external monitors, R78;
+//              the media keys: then playerctl is not needed)
 //   needs      programs of which one has to be installed
 //   repeating  keeps going while the key is held
 //   locked     also works on the lock screen
@@ -30,12 +31,12 @@ var ACTIONS = [
       ipc: ["brightness", "up"], exec: "brightnessctl --class=backlight set 5%+" },
     { id: "brightness-down", label: "Darker", group: "keys", suggested: "XF86MonBrightnessDown", repeating: true, locked: true, needs: ["brightnessctl", "ddcutil"],
       ipc: ["brightness", "down"], exec: "brightnessctl --class=backlight -n set 5%-" },
-    { id: "media-play", label: "Play or pause", group: "keys", suggested: "XF86AudioPlay", locked: true, needs: ["playerctl"],
-      exec: "playerctl play-pause" },
-    { id: "media-next", label: "Next track", group: "keys", suggested: "XF86AudioNext", locked: true, needs: ["playerctl"],
-      exec: "playerctl next" },
-    { id: "media-previous", label: "Previous track", group: "keys", suggested: "XF86AudioPrev", locked: true, needs: ["playerctl"],
-      exec: "playerctl previous" }
+    { id: "media-play", label: "Play or pause", group: "keys", suggested: "XF86AudioPlay", locked: true,
+      ipc: ["media", "play"], exec: "playerctl play-pause" },
+    { id: "media-next", label: "Next track", group: "keys", suggested: "XF86AudioNext", locked: true,
+      ipc: ["media", "next"], exec: "playerctl next" },
+    { id: "media-previous", label: "Previous track", group: "keys", suggested: "XF86AudioPrev", locked: true,
+      ipc: ["media", "previous"], exec: "playerctl previous" }
 ]
 
 ACTIONS.forEach(function (a) { a.system = true })

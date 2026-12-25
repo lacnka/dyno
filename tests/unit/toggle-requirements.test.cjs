@@ -16,7 +16,7 @@ const nothing = () => false;
 const only = (...names) => (name) => names.includes(name);
 
 check(() => assert.deepEqual(plain(m.missingTools('dnd', everything)), []));
-check(() => assert.deepEqual(plain(m.missingTools('dnd', nothing)), ['makoctl']));
+check(() => assert.deepEqual(plain(m.missingTools('dnd', nothing)), []));            // DynoShell does it itself
 check(() => assert.deepEqual(plain(m.missingTools('screenshot', only('grim'))), ['wl-copy']));
 check(() => assert.deepEqual(plain(m.missingTools('screenshot', nothing)), ['grim', 'wl-copy']));
 check(() => assert.deepEqual(plain(m.missingTools('darkmode', nothing)), []));       // needs nothing
