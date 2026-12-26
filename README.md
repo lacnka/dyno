@@ -2,12 +2,14 @@
 
 # DynoShell
 
-**A dynamic island and a complete desktop shell for [Hyprland](https://hypr.land), made with [Quickshell](https://quickshell.org).**
+**A dynamic island for Windows, in one program. On Linux, a complete desktop shell for [Hyprland](https://hypr.land).**
 
 [![CI](https://github.com/lacnka/dyno/actions/workflows/ci.yml/badge.svg)](https://github.com/lacnka/dyno/actions/workflows/ci.yml)
+[![Windows](https://github.com/lacnka/dyno/actions/workflows/windows.yml/badge.svg)](https://github.com/lacnka/dyno/actions/workflows/windows.yml)
 [![License: GPL v3+](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
 ![Version](https://img.shields.io/badge/version-1.5.0-brightgreen)
 ![Status](https://img.shields.io/badge/status-stable-brightgreen)
+![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4)
 ![Hyprland](https://img.shields.io/badge/Hyprland-0.55%2B%20(Lua%20config)-58e1ff)
 ![Quickshell](https://img.shields.io/badge/Quickshell-0.3.x-6c5ce7)
 ![Qt](https://img.shields.io/badge/Qt-6.12-41cd52)
@@ -17,19 +19,42 @@
   <img alt="The Island with the pills beside it, and the Control Centre, the Calendar and the Weather popup" src="docs/images/hero-light.webp">
 </picture>
 
-**[Run it](#run-it)** · **[User manual](docs/MANUAL.md)** · **[What's new](CHANGELOG.md)**
+**[Windows](#windows)** · **[Linux](#linux)** · **[User manual](docs/MANUAL.md)** · **[What's new](CHANGELOG.md)**
 
 </div>
 
-> This is a copy of [falaaaaaaafel/dynoshell](https://github.com/falaaaaaaafel/dynoshell) 1.5.0 that runs straight from
-> its folder: no installer, no `hyprland.lua` to get or write, no Mako, no `playerctl`, no icon theme.
-> [What is different](CHANGELOG.md).
+A small pill at the top of the screen shows the time. Click it and it opens into everything else: Control Centre,
+calendar, weather, notifications, search and Settings.
 
-## On Windows
+> This is a copy of [falaaaaaaafel/dynoshell](https://github.com/falaaaaaaafel/dynoshell) 1.5.0, with a version for
+> Windows added and a Linux version that runs straight from its folder. [What is different](CHANGELOG.md).
 
-`DynoShell.exe` is the same interface as one program for Windows 10 and 11, with nothing else to install. See [windows/README.md](windows/README.md).
+## Windows
 
-## Run it
+One file, `DynoShell.exe`. No Hyprland, no Linux, nothing else to install.
+
+1. Sign in to GitHub: downloads from Actions need it.
+2. Open the [latest successful builds](https://github.com/lacnka/dyno/actions/workflows/windows.yml?query=branch%3Amain+is%3Asuccess),
+   click the top one, and download **DynoShell** under **Artifacts** at the bottom.
+3. Extract the zip, put `DynoShell.exe` where it can stay, and double-click it.
+4. The program is not signed, so Windows may warn about it: **More info**, then **Run anyway**.
+
+Right-click its icon near the clock for **Start with Windows** and **Quit**.
+
+| Keys | Opens |
+|---|---|
+| Alt + Space | Search, run or calculate |
+| Win + Alt + C | Control Centre |
+| Win + Alt + H | System information |
+| Win + Alt + V | Keyboard, clipboard history, emoji |
+| Win + Alt + N | Notifications |
+| Win + Alt + S | Settings |
+
+Every build is opened and used with a real mouse and keyboard on a Windows machine of GitHub. That machine has no
+speakers, Wi-Fi, Bluetooth, battery or music player, so those parts are not tested yet. All shortcuts, what differs
+from Linux and where the log is: [windows/README.md](windows/README.md).
+
+## Linux
 
 ```sh
 git clone https://github.com/lacnka/dyno.git
@@ -49,28 +74,32 @@ cd dyno
 Two programs have to be on the system, because they are built for it: **Hyprland 0.55+** and **Quickshell 0.3** (on Arch
 `sudo pacman -S --needed hyprland quickshell`).
 
-A small pill at the top of the screen shows the time. Click it and it opens into everything else: Control Centre,
-calendar, weather, notifications, search, and a Settings window for the whole desktop. No config file to write.
-
 ## Features
+
+Marked *Linux*: done by Hyprland or a Linux program, so not in the Windows version.
+
 
 - **[The Island](docs/MANUAL.md#the-island)** with pills beside it for workspaces, tray, music, timers and
   notifications, in three shapes: squircle, notch or round.
 - **[Popups](docs/MANUAL.md#popups)**: Control Centre, Calendar with reminders and a timer, Weather, System Dashboard,
   Spotlight search, clipboard and emoji, Power.
 - **[Notifications](docs/MANUAL.md#notifications)** on the Island and in a grouped centre, with Do Not Disturb.
-- **[Lock screen](docs/MANUAL.md#lock-screen)** with a large clock and what is playing, over the blurred desktop.
+- **[Lock screen](docs/MANUAL.md#lock-screen)** with a large clock and what is playing, over the blurred desktop. *Linux*; Windows
+  keeps its own.
 - **[Look](docs/MANUAL.md#settings-look-and-shell)**: light and dark, over 60 accent themes or the colours of the music
-  that plays, 16 icon styles, wallpaper with parallax, and liquid glass if you like it.
+  that plays, 16 icon styles, wallpaper, and liquid glass if you like it. *Linux*: wallpaper parallax and blur behind
+  the glass.
 - **[Windows](docs/MANUAL.md#settings--windows)**: gaps, corners, borders, shadows, blur, animations and layouts from
-  Settings, 20 ready styles, rules made by clicking an open app, title bars like macOS.
+  Settings, 20 ready styles, rules made by clicking an open app, title bars like macOS. *Linux*
 - **[Shortcuts](docs/MANUAL.md#settings--keyboard--shortcuts-the-shortcut-editor)** for every action and any app, set by
-  pressing the keys.
-- **[Your computer](docs/MANUAL.md#settings-connections-and-devices)**: Wi-Fi, Bluetooth, VPN, displays, sound, keyboard,
-  touchpad gestures, power, accessibility, and [sounds and alarms](docs/MANUAL.md#settings--ringtones).
-- **[Updates with one click](docs/MANUAL.md#settings--updates)**, tested before they are installed, and a way back.
+  pressing the keys. *Linux*; the keys on Windows are fixed.
+- **[Your computer](docs/MANUAL.md#settings-connections-and-devices)**: Wi-Fi, Bluetooth, sound, power, and
+  [sounds and alarms](docs/MANUAL.md#settings--ringtones). *Linux*: VPN, displays, keyboard, touchpad gestures and most
+  of accessibility.
+- **[Updates with one click](docs/MANUAL.md#settings--updates)**, tested before they are installed, and a way back. *Linux*; on Windows,
+  download the new file.
 
-Nothing polls while idle: everything follows events, and timers stop when nothing needs them.
+On Linux nothing polls while idle: everything follows events, and timers stop when nothing needs them.
 
 <table>
   <tr>
@@ -90,15 +119,15 @@ Nothing polls while idle: everything follows events, and timers stop when nothin
   </tr>
 </table>
 
-<sub>Pictures are drawn by the real code with sample data. Every page has its picture in the [manual](docs/MANUAL.md).</sub>
+<sub>Pictures are drawn by the real code with sample data. Every page has its picture in the [manual](docs/MANUAL.md), which is written for Linux.</sub>
 
-## Optional programs
+## Optional programs on Linux
 
 Everything works without these, apart from the feature named: `cliphist` and `wl-clipboard` (clipboard history), `grim`
 (screenshots), `wf-recorder` (recording), `brightnessctl` or `ddcutil` (brightness), `libnotify` (reminders and battery
 notices). Volume and sounds use what PipeWire brings. [The whole list](docs/COMPATIBILITY.md#external-programs).
 
-## Install for good
+## Install for good on Linux
 
 Not needed for `./dyno`. `scripts/install.sh` copies the shell to `~/.config/quickshell/dynoshell` and can make it your
 Hyprland config; it asks before each step and keeps a copy of what it replaces. `scripts/uninstall.sh` undoes it.
@@ -115,12 +144,13 @@ Hyprland config; it asks before each step and keeps a copy of what it replaces. 
 ## Limits
 
 - One Island, on the main screen. The lock screen and the wallpaper are on every screen.
-- Hyprland only.
-- Made on CachyOS (Arch). Other systems are untested.
+- On Linux, Hyprland only. Made on CachyOS (Arch); other systems are untested.
+- On Windows, notifications of Windows itself still appear beside DynoShell's.
 
 ## Help
 
-`scripts/bug-report.sh` writes a file about this computer and the DynoShell on it; it holds no names, networks or places.
+On Windows, `%LOCALAPPDATA%\DynoShell\log.txt` tells what went wrong; read it before you post it, it can hold names from
+your computer. On Linux, `scripts/bug-report.sh` writes a file about this computer and the DynoShell on it; it holds no names, networks or places.
 Problems with this copy belong in [its own issues](https://github.com/lacnka/dyno/issues), not in those of the original.
 
 [CONTRIBUTING.md](CONTRIBUTING.md) explains how to change something, [SECURITY.md](SECURITY.md) how to report a security
