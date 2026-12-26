@@ -1,0 +1,30 @@
+# DynoShell for Windows
+
+One program, `DynoShell.exe`. No Hyprland, no Linux, nothing else to install. Start it; the Island appears at the top of the screen.
+Right-click its icon near the clock for **Start with Windows** and **Quit**.
+
+| Keys | What |
+| --- | --- |
+| Alt + Space | Search, run or calculate |
+| Win + Alt + C | Control Centre |
+| Win + Alt + H | System information |
+| Win + Alt + V | Keyboard, clipboard history, emoji |
+| Win + Alt + N | Notifications |
+| Win + Alt + P | Screenshot |
+| Win + Alt + Q | Battery and power mode |
+| Win + Alt + S | Settings |
+
+## What is different from Linux
+
+- Locking uses the lock screen of Windows.
+- Windows still shows its own notifications beside DynoShell's. Reading them needs your permission (Settings > Privacy & security > Notifications).
+- Window tiling, window effects and blur behind glass belong to Hyprland, so their settings pages are not here.
+- Windows opens its own page to connect a Bluetooth device that is already paired.
+
+Settings are in `%APPDATA%\dynoshell`, the log is `%LOCALAPPDATA%\DynoShell\log.txt`.
+
+## How it works
+
+`stage.py` copies the shell and changes the few places that need it. `qml/Quickshell` is the part of Quickshell that the shell uses,
+written for Windows. `dynowin/commands.py` answers the Linux commands of the shell with calls to Windows; no command is run in a Linux shell.
+The `windows` workflow builds the program and uses it with a real mouse and keyboard (`dynowin/handtest.py`).

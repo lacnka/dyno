@@ -68,7 +68,9 @@ def steps(runner):
     yield 900
     runner.picture("typed")
     middle = ((g.x() + g.width() // 2) * ratio, (g.y() + 200) * ratio)
-    check("the search is above the Settings window", under(*middle) == own)
+    user32.SetCursorPos(int(middle[0]), int(middle[1]))  # the Island only takes the mouse where it points
+    yield 300
+    check("the search is above the other windows", under(*middle) == own)
     key(0x0D)
     for _ in range(20):
         yield 500

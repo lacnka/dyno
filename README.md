@@ -25,6 +25,10 @@
 > its folder: no installer, no `hyprland.lua` to get or write, no Mako, no `playerctl`, no icon theme.
 > [What is different](CHANGELOG.md).
 
+## On Windows
+
+`DynoShell.exe` is the same interface as one program for Windows 10 and 11, with nothing else to install. See [windows/README.md](windows/README.md).
+
 ## Run it
 
 ```sh
