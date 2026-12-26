@@ -220,6 +220,9 @@ def is_fullscreen() -> bool:
     user32.GetWindowThreadProcessId(hwnd, byref(pid))
     if name.value in SHELL_CLASSES or pid.value == os.getpid():
         return False
+    # With a taskbar that hides itself, a maximised app is as big as the screen too. It still has its frame; a game or a film has none.
+    if user32.IsZoomed(hwnd) and user32.GetWindowLongPtrW(hwnd, -16) & 0x00040000:  # GWL_STYLE, WS_THICKFRAME
+        return False
     rect, screen = wintypes.RECT(), monitor_of(hwnd).rcMonitor
     user32.GetWindowRect(hwnd, byref(rect))
     return rect.left <= screen.left and rect.top <= screen.top and rect.right >= screen.right and rect.bottom >= screen.bottom

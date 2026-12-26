@@ -32,6 +32,11 @@ def under(x, y):
     return user32.GetAncestor(user32.WindowFromPoint(wintypes.POINT(int(x), int(y))), 2)
 
 
+def taskbar_hides(on):
+    data = win.APPBARDATA(cbSize=ctypes.sizeof(win.APPBARDATA), hWnd=user32.FindWindowW("Shell_TrayWnd", None), lParam=1 if on else 0)
+    ctypes.windll.shell32.SHAppBarMessage(10, ctypes.byref(data))  # ABM_SETSTATE
+
+
 def steps(runner):
     """Yields how long to wait; calls runner.check(name, good, more)."""
     native, panel = runner.native, runner.root
@@ -57,6 +62,37 @@ def steps(runner):
     yield from click(*beside)
     yield 1200
     check("a click elsewhere closes it", popup() == "" and not panel.takes(g.width() // 2, 90), f"popup {popup()!r}")
+
+    # The cover of a song, before, during and after the pointer is on the Island.
+    from PySide6.QtCore import QBuffer, QIODevice
+    from PySide6.QtGui import QColor, QImage
+    cover, data = QImage(300, 300, QImage.Format_RGB32), QBuffer()
+    cover.fill(QColor(255, 0, 255))
+    data.open(QIODevice.WriteOnly)
+    cover.save(data, "PNG")
+
+    def cover_pixels():
+        whole = native.picture_of(native.screens_now[0]["name"])
+        colours = (whole.pixelColor(x, y) for y in range(0, int(80 * ratio), 2) for x in range(0, whole.width(), 2))
+        return sum(c.red() > 180 and c.green() < 60 and c.blue() > 180 for c in colours)
+    real_news = native.news
+    native.news = lambda name, value: name == "media" or real_news(name, value)  # this machine plays nothing
+    native.art = bytes(data.data())
+    real_news("media", {"app": "Music", "title": "A song", "artist": "Someone", "album": "", "art": "image://dyno/art/test", "playing": True, "canNext": True,
+                        "canPrevious": True, "canToggle": True, "length": 0, "position": 0, "at": 0})
+    yield 2000
+    seen = [cover_pixels()]
+    user32.SetCursorPos(int((g.x() + g.width() // 2) * ratio), int(island[1]))
+    yield 1500
+    seen.append(cover_pixels())
+    user32.SetCursorPos(int(beside[0]), int(beside[1]))
+    yield 1800
+    seen.append(cover_pixels())
+    runner.picture("cover")
+    check("the cover is on the Island before, during and after hovering", seen[0] > 80 and seen[1] > seen[0] and seen[2] > 80, seen)
+    native.news = real_news
+    native.news("media", {})
+    yield 1200
 
     key(0x12, 0x20)
     yield 1500
@@ -88,8 +124,21 @@ def steps(runner):
             check("window: " + what, bool(good()))
         r = wintypes.RECT()
         user32.GetWindowRect(note, ctypes.byref(r))
-        check("a maximised window leaves the top strip free", r.top >= 40 * ratio, r.top)
+        check("a maximised window has the whole height", r.top <= 0, r.top)
+        check("the Island floats over it", under(*island) == own and not native.fullscreen, native.fullscreen)
         runner.picture("maximised")
+        taskbar_hides(True)
+        yield 2500
+        native.windowAction(hex(note), "unfullscreen")
+        yield 900
+        native.windowAction(hex(note), "maximise")
+        yield 1500
+        user32.GetWindowRect(note, ctypes.byref(r))
+        high = user32.GetSystemMetrics(1)
+        check("also with a taskbar that hides itself", r.bottom >= high and win.foreground() == note and under(*island) == own and not native.fullscreen,
+              f"to {r.bottom} of {high}, fullscreen {native.fullscreen}")
+        taskbar_hides(False)
+        yield 1500
         check("the app is above the Settings window", under(*middle) == note)
         native.windowAction(hex(note), "close")
         yield 1200

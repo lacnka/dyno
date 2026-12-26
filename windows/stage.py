@@ -29,6 +29,8 @@ CHANGES = {
     "components/settings/pages/AboutPage.qml": [("A modular Quickshell desktop shell for Hyprland, built around a centralized geometry, appearance and motion system.",
                                                 "DynoShell for Windows: the original interface, on a layer that talks to Windows instead of Hyprland.")],
     "shell.qml": [
+        # The Island floats over a maximised app: no strip of the screen is kept free for it.
+        ("        exclusiveZone: appSettings.idleReservedTopHeight\n", "        exclusiveZone: 0\n"),
         ("onMinimiseRequested: windowBackend.run(settingsPlace.address, \"minimise\")", "onMinimiseRequested: settingsFrame.showMinimized()"),
         ("onMaximiseRequested: windowBackend.run(settingsPlace.address, \"maximise\")", "onMaximiseRequested: settingsFrame.toggleMaximised()"),
     ],

@@ -60,7 +60,10 @@ Item {
     Rectangle {
         anchors.fill: parent
 
-        visible: !root.shaded
+        // Not `visible`: Qt does not draw a mask again when only that changes in
+        // it, because a mask is hidden itself. The cover vanished from the idle
+        // surface after hovering, when its shape went back to a plain circle.
+        opacity: root.shaded ? 0 : 1
         antialiasing: root.antialiasing
 
         color: root.color

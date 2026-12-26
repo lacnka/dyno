@@ -18,6 +18,10 @@ Changes of this copy (github.com/lacnka/dyno) to DynoShell 1.5.0.
 - The installer asks about Mako only when it is installed.
 - Updates come from github.com/lacnka/dyno. A DynoShell that runs from its folder is updated with `git pull`.
 
+### Fixed
+- The cover of the playing song vanished from the small Island after pointing at it, and an empty space stayed.
+- Windows: the Island floats over a maximised app and does not push it down any more, also with a taskbar that hides itself.
+
 ## 1.5.0 - 2026-12-25
 
 A new Weather popup, Settings by keyboard alone, and about a hundred bugs found and fixed in two rounds of checking

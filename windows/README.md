@@ -16,6 +16,7 @@ Right-click its icon near the clock for **Start with Windows** and **Quit**.
 
 ## What is different from Linux
 
+- The Island floats over a maximised app and keeps no strip of the screen free. A game or a film in fullscreen covers it.
 - Locking uses the lock screen of Windows.
 - Windows still shows its own notifications beside DynoShell's. Reading them needs your permission (Settings > Privacy & security > Notifications).
 - Window tiling, window effects and blur behind glass belong to Hyprland, so their settings pages are not here.
