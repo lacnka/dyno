@@ -80,7 +80,23 @@ def set_style(hwnd: int, click_through: bool, takes_keyboard: bool) -> None:
         user32.SetWindowLongPtrW(hwnd, GWL_EXSTYLE, new)
 
 
+def slipped(hwnd: int) -> str:
+    """Why a window that was put above the apps is not there ("" when it is). Windows now and then loses it after a fullscreen app."""
+    if not user32.GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & EX_TOPMOST:
+        return "not topmost"
+    over = hwnd
+    for _ in range(500):
+        over = user32.GetWindow(over, 3)  # the next one above
+        if not over:
+            break
+        if not user32.GetWindowLongPtrW(over, GWL_EXSTYLE) & EX_TOPMOST and is_app(over):
+            return "below an app"
+    return ""
+
+
 def set_above(hwnd: int, above: bool) -> None:
+    if above and user32.GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & EX_TOPMOST:
+        user32.SetWindowPos(hwnd, HWND(-2), 0, 0, 0, 0, SWP)  # else it is taken for done and stays where it is
     user32.SetWindowPos(hwnd, HWND(-1 if above else -2), 0, 0, 0, 0, SWP)
     if not above:
         user32.SetWindowPos(hwnd, HWND(1), 0, 0, 0, 0, SWP)
@@ -172,26 +188,30 @@ def program_of(hwnd: int) -> str:
     return _programs[pid.value]
 
 
+def is_app(hwnd: int) -> bool:
+    """A window of another app that the user can see: no menu, no hidden one, nothing of Windows itself."""
+    if not user32.IsWindowVisible(hwnd) or user32.GetWindow(hwnd, 4):
+        return False
+    if user32.GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & EX_TOOLWINDOW or user32.GetWindowTextLengthW(hwnd) == 0:
+        return False
+    pid = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(hwnd, byref(pid))
+    if pid.value == os.getpid():
+        return False
+    cloaked = c_int()
+    dwmapi.DwmGetWindowAttribute(hwnd, 14, byref(cloaked), 4)
+    if cloaked.value:
+        return False
+    name = ctypes.create_unicode_buffer(256)
+    user32.GetClassNameW(hwnd, name, 256)
+    return name.value not in SHELL_CLASSES
+
+
 def windows() -> list[dict]:
     found = []
-    mine = os.getpid()
 
     def look(hwnd, _):
-        if not user32.IsWindowVisible(hwnd) or user32.GetWindow(hwnd, 4):
-            return True
-        if user32.GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & EX_TOOLWINDOW or user32.GetWindowTextLengthW(hwnd) == 0:
-            return True
-        pid = wintypes.DWORD()
-        user32.GetWindowThreadProcessId(hwnd, byref(pid))
-        if pid.value == mine:
-            return True
-        cloaked = c_int()
-        dwmapi.DwmGetWindowAttribute(hwnd, 14, byref(cloaked), 4)
-        if cloaked.value:
-            return True
-        name = ctypes.create_unicode_buffer(256)
-        user32.GetClassNameW(hwnd, name, 256)
-        if name.value in SHELL_CLASSES:
+        if not is_app(hwnd):
             return True
         title = ctypes.create_unicode_buffer(512)
         user32.GetWindowTextW(hwnd, title, 512)

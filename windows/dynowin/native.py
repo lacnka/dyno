@@ -293,6 +293,14 @@ class Native(QObject):
             self.fullscreen = full
             self.windowEvent.emit("fullscreen", "1" if full else "0")
             self.on_main(self._restack, wait=False)
+        elif not full:
+            for p in list(self.panels):
+                why = win.slipped(p["hwnd"]) if p["hwnd"] and p["above"] else ""
+                p["slips"] = p.get("slips", 0) + 1 if why else 0
+                if why and p["slips"] <= 10:  # not for ever, against an app that insists
+                    print("[panels] back above the apps:", why)
+                    p["above"] = None
+                    self.on_main(self._restack, wait=False)
         front = win.foreground()
         if front and (not self.window_order or self.window_order[0] != front):
             if front not in [q["hwnd"] for q in self.panels]:

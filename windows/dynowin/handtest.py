@@ -209,28 +209,31 @@ def steps(runner):
         now = winreg.QueryValueEx(reg, "WallPaper")[0]
     check("the wallpaper is set", Path(now).name == picture.name, now)
 
-    form = subprocess.Popen(["powershell", "-NoProfile", "-Command", "Add-Type -A System.Windows.Forms; $f=New-Object Windows.Forms.Form; $f.FormBorderStyle='None'; $f.WindowState='Maximized';"
-                             "$f.Bounds=[Windows.Forms.Screen]::PrimaryScreen.Bounds; $f.BackColor='DarkBlue'; $f.Add_Shown({$f.Activate()}); $f.ShowDialog()"], creationflags=NO_WINDOW)
-    for _ in range(24):
-        yield 500
-        if native.fullscreen:
-            break
-    yield 700
-    runner.picture("fullscreen")
-    check("a game in fullscreen covers the Island", native.fullscreen and under(*island) != own, native.fullscreen)
-    form.kill()
-    # Its middle: the pills beside it come and go, and move the edges.
-    centre = ((g.x() + g.width() // 2) * ratio, island[1])
-    waited = 0
-    while waited < 6000:
-        yield 250
-        waited += 250
-        user32.SetCursorPos(int(centre[0]), int(centre[1]) + waited // 250 % 2)
-        if waited >= 750 and under(*centre) == own:
-            break
-    runner.picture("after-fullscreen")
-    name = ctypes.create_unicode_buffer(256)
-    user32.GetClassNameW(under(*centre), name, 256)
-    state = next((p["above"], p["through"]) for p in native.panels if p["window"] is panel)
-    check("and the Island is back after it", under(*centre) == own,
-          f"{waited} ms, fullscreen {native.fullscreen}, above and through {state}, there {name.value!r}, takes {panel.takes(g.width() // 2, 26)}, foreground {win.foreground():#x}")
+    for turn in range(5):  # Windows did not put it back every time
+        form = subprocess.Popen(["powershell", "-NoProfile", "-Command", "Add-Type -A System.Windows.Forms; $f=New-Object Windows.Forms.Form; $f.FormBorderStyle='None'; $f.WindowState='Maximized';"
+                                 "$f.Bounds=[Windows.Forms.Screen]::PrimaryScreen.Bounds; $f.BackColor='DarkBlue'; $f.Add_Shown({$f.Activate()}); $f.ShowDialog()"], creationflags=NO_WINDOW)
+        for _ in range(24):
+            yield 500
+            if native.fullscreen:
+                break
+        yield 700
+        if turn == 0:
+            runner.picture("fullscreen")
+        check("a game in fullscreen covers the Island", native.fullscreen and under(*island) != own, native.fullscreen)
+        form.kill()
+        # Its middle: the pills beside it come and go, and move the edges.
+        centre = ((g.x() + g.width() // 2) * ratio, island[1])
+        waited = 0
+        while waited < 6000:
+            yield 250
+            waited += 250
+            user32.SetCursorPos(int(centre[0]), int(centre[1]) + waited // 250 % 2)
+            if waited >= 750 and under(*centre) == own:
+                break
+        if turn == 0 or under(*centre) != own:
+            runner.picture("after-fullscreen")
+        name = ctypes.create_unicode_buffer(256)
+        user32.GetClassNameW(under(*centre), name, 256)
+        state = next((p["above"], p["through"]) for p in native.panels if p["window"] is panel)
+        check("and the Island is back after it", under(*centre) == own,
+              f"{waited} ms, fullscreen {native.fullscreen}, above and through {state}, there {name.value!r}, takes {panel.takes(g.width() // 2, 26)}, foreground {win.foreground():#x}")

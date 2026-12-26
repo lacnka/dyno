@@ -65,6 +65,7 @@ def app_icon(i, s): return None
 def buttons_down(): return False
 def set_style(*a): pass
 def set_above(*a): pass
+def slipped(h): return ""
 def take_focus(h): pass
 def give_focus(h): pass
 def round_corners(h): pass

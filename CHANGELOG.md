@@ -22,6 +22,7 @@ Changes of this copy (github.com/lacnka/dyno) to DynoShell 1.5.0.
 ### Fixed
 - The cover of the playing song vanished from the small Island after pointing at it, and an empty space stayed.
 - Windows: the Island floats over a maximised app and does not push it down any more, also with a taskbar that hides itself.
+- Windows: the Island sometimes stayed behind the other windows after a game or a film in fullscreen.
 
 ## 1.5.0 - 2026-12-25
 
