@@ -21,15 +21,15 @@
 
 **[Download for Windows](https://github.com/lacnka/dyno/releases/latest/download/DynoShell.exe)** · **[Windows](#windows)** · **[Linux](#linux)** · **[User manual](docs/MANUAL.md)** · **[What's new](CHANGELOG.md)**
 
-### Concept video
-
-[<img alt="Concept video: the Island opening into everything else" src="docs/images/video-film.webp" width="640">](docs/videos/film.mp4)
-
 ### Feature tour
 
-[<img alt="Feature tour: every part of DynoShell, one by one" src="docs/images/video-tour.webp" width="640">](docs/videos/tour.mp4)
+[<img alt="Feature tour: the Island opening into everything else" src="docs/images/video-feature-tour.webp" width="640">](docs/videos/feature-tour.mp4)
 
-<sub>Each is 4:54 long. Click one to open its file, then download it to watch.<br>
+### Short preview
+
+[<img alt="Short preview: DynoShell for Windows in 42 seconds" src="docs/images/video-short-preview.webp" width="640">](docs/videos/short-preview.mp4)
+
+<sub>The tour is 4:54 long, the preview 0:42. Click one to open its file, then download it to watch.<br>
 The real interface of the Windows version, recorded with sample apps and data.<br>
 Music: Tobu – Infectious; it belongs to its owner and is not under the licence of this project.</sub>
 
