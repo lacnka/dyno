@@ -237,3 +237,8 @@ def steps(runner):
         state = next((p["above"], p["through"]) for p in native.panels if p["window"] is panel)
         check("and the Island is back after it", under(*centre) == own,
               f"{waited} ms, fullscreen {native.fullscreen}, above and through {state}, there {name.value!r}, takes {panel.takes(g.width() // 2, 26)}, foreground {win.foreground():#x}")
+        yield 1200
+        front = win.foreground()
+        user32.GetClassNameW(front, name, 256)
+        check("the keyboard went back to an app", front and front not in [p["hwnd"] for p in native.panels], f"{front:#x} {name.value!r}")
+        check("and the Island is still above it", under(*centre) == own)

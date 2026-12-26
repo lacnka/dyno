@@ -203,6 +203,7 @@ class Native(QObject):
         self.record_problem = ""
         self._recorder = None
         self.window_order = []
+        self.held = 0  # how many looks a panel that takes no keyboard had it
         self.known_windows = []
         self.clipboard = Clipboard(self)
         self.wifi_api = win.Wifi()
@@ -301,6 +302,10 @@ class Native(QObject):
                     p["above"] = None
                     self.on_main(self._restack, wait=False)
         front = win.foreground()
+        # When a fullscreen app closes, Windows may pick the Island as the next one to type in.
+        self.held = self.held + 1 if any(p["hwnd"] == front and p["focus"] == 0 for p in self.panels) else 0
+        if self.held in (2, 10):
+            self.on_main(self._keyboard_back, wait=False)
         if front and (not self.window_order or self.window_order[0] != front):
             if front not in [q["hwnd"] for q in self.panels]:
                 self.focus_owner = front
@@ -417,6 +422,17 @@ class Native(QObject):
             self._take_keyboard(p)
         elif focus == 0 and win.foreground() == p["hwnd"]:
             win.give_focus(self.focus_owner)
+
+    def _keyboard_back(self):
+        """To the app that had it last and is still there."""
+        front = win.foreground()
+        if not any(p["hwnd"] == front and p["focus"] == 0 for p in self.panels):
+            return
+        there = [w["hwnd"] for w in win.windows() if not w["hidden"]]
+        for hwnd in [h for h in [self.focus_owner] + self.window_order if h in there] + there:
+            win.give_focus(hwnd)
+            if win.foreground() == hwnd:
+                break
 
     def _take_keyboard(self, p):
         front = win.foreground()

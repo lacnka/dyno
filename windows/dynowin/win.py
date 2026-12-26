@@ -109,7 +109,7 @@ def set_above(hwnd: int, above: bool) -> str:
 
     if raised():
         return "asked"
-    # Windows says yes and does nothing while another program has the last input. Sharing that program's input helps.
+    # Windows sometimes does nothing here while another program is in front. Sharing that program's input helps.
     mine, front = kernel32.GetCurrentThreadId(), user32.GetWindowThreadProcessId(user32.GetForegroundWindow(), None)
     if front and front != mine and user32.AttachThreadInput(mine, front, True):
         try:
