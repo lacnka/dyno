@@ -1,0 +1,3 @@
+module Quickshell.Hyprland
+HyprlandFocusGrab HyprlandFocusGrab.qml
+singleton Hyprland Hyprland.qml

@@ -34,8 +34,9 @@ def strip_comments_and_strings(source: str) -> str:
     )
 
 def project_files(pattern: str) -> list[Path]:
-    # tests/ holds Quickshell stubs for the harness; they are not shell source.
-    return sorted(p for p in ROOT.rglob(pattern) if 'tests' not in p.relative_to(ROOT).parts)
+    # tests/ holds Quickshell stubs for the harness, windows/ the ones for
+    # Windows and its built copy; they are not shell source.
+    return sorted(p for p in ROOT.rglob(pattern) if not {'tests', 'windows'}.intersection(p.relative_to(ROOT).parts[:-1][:1]))
 
 qml_files = project_files('*.qml')
 js_files = project_files('*.js')
@@ -344,7 +345,7 @@ for key in sorted(reserved_icons):
 # 20.3 MiB) and 60 alert sounds (about 0.9 MiB), all made by scripts/make-sounds.py.
 BUDGET_BYTES = 24 * 1024 * 1024
 # Caches and local notes are not part of the source.
-SKIPPED_PARTS = {'.git', '__pycache__', '.afk', 'dist'}
+SKIPPED_PARTS = {'.git', '__pycache__', '.afk', 'dist', 'build'}
 total_bytes = sum(p.stat().st_size for p in ROOT.rglob('*') if p.is_file() and not SKIPPED_PARTS.intersection(p.parts))
 if total_bytes > BUDGET_BYTES:
     errors.append(

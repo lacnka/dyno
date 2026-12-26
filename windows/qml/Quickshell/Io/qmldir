@@ -1,0 +1,5 @@
+module Quickshell.Io
+FileView FileView.qml
+IpcHandler IpcHandler.qml
+JsonAdapter JsonAdapter.qml
+singleton FileViewError FileViewError.qml

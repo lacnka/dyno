@@ -1,0 +1,60 @@
+name: windows
+
+# Builds DynoShell.exe and opens every part of it on a real Windows.
+on:
+  push:
+    paths: ["windows/**", "components/**", "assets/**", "*.qml", ".github/workflows/windows.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: windows/requirements.txt
+
+      - name: Install tools
+        run: pip install -r windows/requirements.txt
+
+      - name: Copy the shell
+        run: python windows/stage.py
+
+      - name: The Windows parts, one by one
+        working-directory: windows
+        run: python test_win.py
+
+      - name: Build
+        working-directory: windows
+        run: pyinstaller --noconfirm --clean dynoshell.spec
+
+      - name: Open every part of the program
+        shell: pwsh
+        working-directory: windows
+        run: |
+          $env:DYNO_TRACE = "1"
+          $p = Start-Process dist/DynoShell.exe -ArgumentList "--test","--out=test-out" -PassThru
+          if (-not $p.WaitForExit(240000)) { $p.Kill(); Write-Host "::error::It did not end by itself" }
+          Copy-Item "$env:LOCALAPPDATA/DynoShell/log.txt" test-out/log.txt -ErrorAction SilentlyContinue
+          Get-Content test-out/log.txt
+          "exit code $($p.ExitCode), $([math]::Round((Get-Item dist/DynoShell.exe).Length / 1MB)) MB"
+          if ($p.ExitCode -ne 0) { exit 1 }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures
+          path: windows/test-out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DynoShell
+          path: windows/dist/DynoShell.exe

@@ -1,0 +1,70 @@
+"""Copies the shell to windows/build/shell and changes the few places where Windows needs something else. The files of the
+shell itself stay as they are. A place that is not found any more stops the build."""
+import json
+import shutil
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+PROJECT = HERE.parent
+OUT = HERE / "build" / "shell"
+
+# Pages about Hyprland, or about something Windows has its own settings for.
+HIDDEN = ["windows", "windowlook", "windowmotion", "workspaces", "windowrules", "lockscreen", "vpn", "network", "display", "keyboard", "pointer", "hyprland", "updates"]
+
+CHANGES = {
+    # A window is moved by Windows, not with Hyprland's Lua.
+    "components/services/WindowManager.qml": [
+        ("        const lua = WindowActions.lua(address, what)\n", "        Native.windowAction(String(address), String(what))\n        again.restart()\n        return true\n        const lua = \"\"\n"),
+    ],
+    "components/data/Recording.js": [(r"if (/\.mkv$/.test(line))", r"if (/\.(mkv|mp4)$/.test(line))")],
+    "components/settings/SettingsMovedLink.qml": [("    id: root\n", "    id: root\n    opacity: HIDDEN.indexOf(root.page) >= 0 ? 0 : 1\n    enabled: opacity > 0\n".replace("HIDDEN", json.dumps(HIDDEN)))],
+    "components/settings/pages/AccessibilityPage.qml": [
+        ("    readonly property bool hasOptions: ", "    readonly property bool hasOptions: false && "),
+        ("Uses hyprsunset.", ""),
+    ],
+    "components/popup/SystemDashboardPopup.qml": [('" · Linux "', '" · "')],
+    "components/settings/pages/AboutPage.qml": [("A modular Quickshell desktop shell for Hyprland, built around a centralized geometry, appearance and motion system.",
+                                                "DynoShell for Windows: the original interface, on a layer that talks to Windows instead of Hyprland.")],
+    "shell.qml": [
+        ("onMinimiseRequested: windowBackend.run(settingsPlace.address, \"minimise\")", "onMinimiseRequested: settingsFrame.showMinimized()"),
+        ("onMaximiseRequested: windowBackend.run(settingsPlace.address, \"maximise\")", "onMaximiseRequested: settingsFrame.toggleMaximised()"),
+    ],
+}
+
+
+def catalog(text):
+    """The Settings window without the hidden pages, also in its search."""
+    return text + "\n" + """
+var HIDDEN = %s
+function shown(id) { return HIDDEN.indexOf(id) < 0 }
+PAGES = PAGES.filter(function (p) { return shown(p.id) })
+GROUPS = GROUPS.filter(function (g) { return PAGES.some(function (p) { return p.group === g.id }) })
+var NO_OPTIONS = ["Screen zoom", "Shortcut zoom level", "Keep the cursor centred", "Cursor size", "Hide the cursor while typing", "Hide when not moved",
+    "Find my cursor now", "Colour filter", "Repeat rate", "Repeat delay", "Balance", "Only the wallpaper shows through"]
+ENTRIES = ENTRIES.filter(function (e) { return shown(e.page) && NO_OPTIONS.indexOf(e.title) < 0 })
+""" % json.dumps(HIDDEN)
+
+
+def main():
+    shutil.rmtree(OUT, ignore_errors=True)
+    OUT.mkdir(parents=True)
+    for name in ("shell.qml", "IslandSettings.qml", "VERSION", "LICENSE", "NOTICE"):
+        shutil.copy2(PROJECT / name, OUT / name)
+    for name in ("components", "assets"):
+        shutil.copytree(PROJECT / name, OUT / name)
+    shutil.copytree(HERE / "overrides", OUT, dirs_exist_ok=True)
+    for name, changes in CHANGES.items():
+        path = OUT / name
+        text = path.read_text(encoding="utf-8")
+        for old, new in changes:
+            if text.count(old) != 1:
+                raise SystemExit(f"{name}: expected once, found {text.count(old)} times: {old!r}")
+            text = text.replace(old, new)
+        path.write_text(text, encoding="utf-8", newline="\n")
+    path = OUT / "components/settings/SettingsCatalog.js"
+    path.write_text(catalog(path.read_text(encoding="utf-8")), encoding="utf-8", newline="\n")
+    print("staged", OUT)
+
+
+if __name__ == "__main__":
+    main()
