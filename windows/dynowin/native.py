@@ -297,8 +297,7 @@ class Native(QObject):
             for p in list(self.panels):
                 why = win.slipped(p["hwnd"]) if p["hwnd"] and p["above"] else ""
                 p["slips"] = p.get("slips", 0) + 1 if why else 0
-                if why and p["slips"] <= 10:  # not for ever, against an app that insists
-                    print("[panels] back above the apps:", why)
+                if why and (p["slips"] <= 5 or p["slips"] % 25 == 0):  # not all the time, against an app that insists
                     p["above"] = None
                     self.on_main(self._restack, wait=False)
         front = win.foreground()
@@ -436,7 +435,9 @@ class Native(QObject):
             above = not self.fullscreen or p["layer"] >= 3
             if p["hwnd"] and p["window"].isVisible() and p["above"] != above:
                 p["above"] = above
-                win.set_above(p["hwnd"], above)
+                how = win.set_above(p["hwnd"], above)
+                if above and how != "asked":
+                    print(f"[panels] {p['hwnd']:#x} above the apps: {how or 'Windows refused'}")
 
     @Slot(QObject)
     def windowShown(self, window):

@@ -94,12 +94,39 @@ def slipped(hwnd: int) -> str:
     return ""
 
 
-def set_above(hwnd: int, above: bool) -> None:
-    if above and user32.GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & EX_TOPMOST:
-        user32.SetWindowPos(hwnd, HWND(-2), 0, 0, 0, 0, SWP)  # else it is taken for done and stays where it is
-    user32.SetWindowPos(hwnd, HWND(-1 if above else -2), 0, 0, 0, 0, SWP)
+def set_above(hwnd: int, above: bool) -> str:
+    """Puts a window above the apps, or below them. Says what it took, "" when nothing did."""
     if not above:
+        user32.SetWindowPos(hwnd, HWND(-2), 0, 0, 0, 0, SWP)
         user32.SetWindowPos(hwnd, HWND(1), 0, 0, 0, 0, SWP)
+        return "below"
+    if user32.GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & EX_TOPMOST:
+        user32.SetWindowPos(hwnd, HWND(-2), 0, 0, 0, 0, SWP)  # else it is taken for done and stays where it is
+
+    def raised():
+        user32.SetWindowPos(hwnd, HWND(-1), 0, 0, 0, 0, SWP)
+        return not slipped(hwnd)
+
+    if raised():
+        return "asked"
+    # Windows says yes and does nothing while another program has the last input. Sharing that program's input helps.
+    mine, front = kernel32.GetCurrentThreadId(), user32.GetWindowThreadProcessId(user32.GetForegroundWindow(), None)
+    if front and front != mine and user32.AttachThreadInput(mine, front, True):
+        try:
+            if raised():
+                return "shared input"
+        finally:
+            user32.AttachThreadInput(mine, front, False)
+    # A key that no keyboard has: nobody hears it, and the last input is ours.
+    user32.keybd_event(0xE8, 0, 0, 0)
+    user32.keybd_event(0xE8, 0, 2, 0)
+    if raised():
+        return "own input"
+    # Shown anew.
+    user32.ShowWindow(hwnd, 0)
+    done = raised()
+    user32.ShowWindow(hwnd, 8)
+    return "shown anew" if done and not slipped(hwnd) else ""
 
 
 def take_focus(hwnd: int) -> None:
