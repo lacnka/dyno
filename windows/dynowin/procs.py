@@ -175,7 +175,8 @@ class Process(QObject):
                     print("MISSING", repr(run.command)[:300], flush=True)
                 run.missing()
             except Exception as error:  # a handler never takes the shell down
-                traceback.print_exc()
+                if type(error).__name__ != "COMError":  # such as a computer without a sound card
+                    traceback.print_exc()
                 run.finish(1, "", str(error))
         POOL.submit(job)
 

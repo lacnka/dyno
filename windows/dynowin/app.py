@@ -1,6 +1,7 @@
 """DynoShell on Windows: one program, nothing to install."""
 from __future__ import annotations
 
+import faulthandler
 import json
 import os
 import sys
@@ -70,8 +71,6 @@ def first_settings():
 
 def main(argv=None):
     argv = list(sys.argv if argv is None else argv)
-    sys.stdout = sys.stderr = Log()
-    qInstallMessageHandler(said)
     form = QSurfaceFormat()
     form.setAlphaBufferSize(8)
     QSurfaceFormat.setDefaultFormat(form)
@@ -84,6 +83,10 @@ def main(argv=None):
     if not testing and already_running(words):
         return 0
 
+    # Only now: a second start must not empty the log of the first.
+    sys.stdout = sys.stderr = Log()
+    faulthandler.enable(sys.stdout.file)
+    qInstallMessageHandler(said)
     first_settings()
     native = Native(SHELL)
     commands.native = native
@@ -143,8 +146,6 @@ def main(argv=None):
         app.installNativeEventFilter(keys)
         keys.register()
     if testing:
-        import faulthandler
-
         from . import selftest
         faulthandler.dump_traceback_later(75, repeat=True, file=sys.stdout.file)
         runner = selftest.Runner(app, engine, native, root)

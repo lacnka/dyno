@@ -32,6 +32,11 @@ jobs:
         working-directory: windows
         run: python test_win.py
 
+      - name: Record the screen
+        if: success() || failure()
+        working-directory: windows
+        run: python test_record.py
+
       - name: Build
         if: success() || failure()
         working-directory: windows

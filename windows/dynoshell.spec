@@ -19,3 +19,15 @@ a.binaries = [e for e in a.binaries if keep(e)]
 a.datas = [e for e in a.datas if keep(e) and "translations" not in e[0].lower()]
 
 exe = EXE(PYZ(a.pure), a.scripts, a.binaries, a.datas, name="DynoShell", icon="dynoshell.ico", console=False, upx=False)
+
+# Room for deep calls in the threads of Qt and of the video encoders: the program's own 1 MB is too little.
+import pefile
+from pathlib import Path
+
+path = Path(DISTPATH) / "DynoShell.exe"
+data = bytearray(path.read_bytes())
+pe = pefile.PE(data=bytes(data), fast_load=True)
+at = pe.OPTIONAL_HEADER.get_field_absolute_offset("SizeOfStackReserve")
+print("stack was", pe.OPTIONAL_HEADER.SizeOfStackReserve)
+data[at:at + 8] = (16 * 1024 * 1024).to_bytes(8, "little")
+path.write_bytes(data)
