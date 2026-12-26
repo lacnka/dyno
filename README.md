@@ -26,6 +26,17 @@
 A small pill at the top of the screen shows the time. Click it and it opens into everything else: Control Centre,
 calendar, weather, notifications, search and Settings.
 
+## Videos
+
+Click one to watch it.
+
+| The film (4:54) | The full tour (4:54) |
+|---|---|
+| [![The film: the Island opening into everything else](docs/images/video-film.webp)](docs/videos/film.mp4) | [![The full tour: every part of DynoShell, one by one](docs/images/video-tour.webp)](docs/videos/tour.mp4) |
+
+The real interface of the Windows version, recorded with sample apps and data. Music: Tobu – Infectious; it belongs to
+its owner and is not under the licence of this project.
+
 > This is a copy of [falaaaaaaafel/dynoshell](https://github.com/falaaaaaaafel/dynoshell) 1.5.0, with a version for
 > Windows added and a Linux version that runs straight from its folder. [What is different](CHANGELOG.md).
 
