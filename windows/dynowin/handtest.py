@@ -125,6 +125,8 @@ def steps(runner):
         r = wintypes.RECT()
         user32.GetWindowRect(note, ctypes.byref(r))
         check("a maximised window has the whole height", r.top <= 0, r.top)
+        user32.SetCursorPos(int(island[0]), int(island[1]))  # it only takes the mouse where the pointer is
+        yield 700
         check("the Island floats over it", under(*island) == own and not native.fullscreen, native.fullscreen)
         runner.picture("maximised")
         taskbar_hides(True)
@@ -133,11 +135,13 @@ def steps(runner):
         yield 900
         native.windowAction(hex(note), "maximise")
         yield 1500
+        runner.picture("hidden-taskbar")
         user32.GetWindowRect(note, ctypes.byref(r))
         high = user32.GetSystemMetrics(1)
         check("also with a taskbar that hides itself", r.bottom >= high and win.foreground() == note and under(*island) == own and not native.fullscreen,
               f"to {r.bottom} of {high}, fullscreen {native.fullscreen}")
         taskbar_hides(False)
+        user32.SetCursorPos(int(middle[0]), int(middle[1]))
         yield 1500
         check("the app is above the Settings window", under(*middle) == note)
         native.windowAction(hex(note), "close")
