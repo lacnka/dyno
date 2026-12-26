@@ -1,6 +1,6 @@
 """Opens every part of the real shell, takes pictures and says what went wrong. usage: --test --out=<folder>"""
 import sys
-import time
+import traceback
 from pathlib import Path
 
 from PySide6.QtCore import QRect, QTimer
@@ -25,11 +25,35 @@ class Runner:
 
     def start(self):
         if not self.steps:
+            if sys.platform == "win32":
+                from . import handtest
+                self.hand = handtest.steps(self)
+                return self.next()
             return self.finish()
         name, act, wait = self.steps.pop(0)
         print("STEP", name, flush=True)
         act()
         QTimer.singleShot(wait, lambda: self.after(name))
+
+    def next(self):
+        try:
+            QTimer.singleShot(next(self.hand), self.next)
+        except StopIteration:
+            self.finish()
+        except Exception:
+            traceback.print_exc()
+            self.code = 1
+            self.finish()
+
+    def check(self, name, good, more=""):
+        print("CHECK", "ok  " if good else "FAIL", name, "" if more == "" else f"({more})", flush=True)
+        if not good:
+            self.code = 1
+
+    def picture(self, name):
+        whole = self.native.picture_of(self.native.screens_now[0]["name"])
+        whole.save(str(self.out / f"screen-{name}.png"))
+        self.pictures.append(whole)
 
     def after(self, name):
         if name:

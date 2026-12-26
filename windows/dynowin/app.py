@@ -108,8 +108,7 @@ def main(argv=None):
 
     server = QLocalServer()
     QLocalServer.removeServer(NAME)
-    if not testing:
-        server.listen(NAME)
+    server.listen(NAME)
 
     def visitor():
         socket = server.nextPendingConnection()
