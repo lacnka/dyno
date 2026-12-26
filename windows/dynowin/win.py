@@ -824,7 +824,7 @@ def set_wallpaper(path: str, fill: str) -> bool:
 
 
 def set_dark(dark: bool) -> None:
-    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", 0, winreg.KEY_SET_VALUE) as key:
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as key:
         for name in ("AppsUseLightTheme", "SystemUsesLightTheme"):
             winreg.SetValueEx(key, name, 0, winreg.REG_DWORD, 0 if dark else 1)
     user32.SendNotifyMessageW(HWND(0xFFFF), 0x1A, 0, ctypes.c_wchar_p("ImmersiveColorSet"))
@@ -842,7 +842,7 @@ def starts_with_windows() -> bool:
 
 
 def start_with_windows(on: bool, program: str) -> None:
-    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
         if on:
             winreg.SetValueEx(key, "DynoShell", 0, winreg.REG_SZ, f'"{program}"')
         else:

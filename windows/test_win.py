@@ -65,8 +65,8 @@ def winrt_parts():
              listen.UserNotificationListener: ["get_notifications_async", "request_access_async", "remove_notification"], notes.KnownNotificationBindings: []}
     missing = [n for thing, wanted in names.items() for n in wanted if not hasattr(thing, n)]
     from winrt.windows.devices.power import Battery
-    return missing, [n for n in dir(Battery.aggregate_battery.get_report()) if not n.startswith("_")], [n for n in dir(notes.KnownNotificationBindings) if not n.startswith("_")]
+    return missing, [n for n in dir(Battery.aggregate_battery.get_report()) if not n.startswith("_")], notes.KnownNotificationBindings.toast_generic
 
 
-check("winrt", winrt_parts, lambda v: not v[0])
+check("winrt", winrt_parts, lambda v: not v[0] and v[2] == "ToastGeneric")
 sys.exit(1 if failed else 0)
