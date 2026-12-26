@@ -3,6 +3,7 @@ from PyInstaller.utils.hooks import collect_all, collect_submodules
 
 datas = [("build/shell", "shell"), ("qml", "qml"), ("dynoshell.ico", ".")]
 binaries, hidden = [], collect_submodules("dynowin") + ["PySide6.QtQuick", "PySide6.QtMultimedia", "PySide6.QtSvg", "PySide6.QtNetwork"]
+hidden += ["pyvda." + n for n in ("_version", "build", "com_base", "com_defns", "const", "pyvda", "utils", "winstring")]
 for name in ("winrt", "pyvda", "pycaw", "comtypes"):
     d, b, h = collect_all(name)
     datas += d

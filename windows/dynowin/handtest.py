@@ -124,6 +124,25 @@ def steps(runner):
     films_now = [(f.name, f.stat().st_size) for f in films.glob("*")] if films.is_dir() else []
     check("a recording is saved", any(size > 5000 for _, size in films_now), f"{films_now} {native.record_problem}")
 
+    if native.desktops_now and win.desktops_work():
+        from pyvda import VirtualDesktop
+        extra = VirtualDesktop.create()
+        yield 1800
+        check("a new virtual desktop shows in the Island", len(native.desktops_now) == 2, native.desktops_now)
+        native.showDesktop(2)
+        yield 1800
+        check("the Island goes to desktop 2", native.values["desktop"] == 2, native.values["desktop"])
+        yield from click(*island)
+        yield 1200
+        check("the Island is on every desktop", under(*island) == own)
+        native.ask("island", "close")
+        native.showDesktop(1)
+        yield 1500
+        extra.remove()
+        yield 1200
+    else:
+        print("note: no virtual desktops here")
+
     picture = Path(runner.out).resolve() / "screen-idle.png"
     native.setWallpaper(paths.to_shell(picture), "fill")
     yield 1500

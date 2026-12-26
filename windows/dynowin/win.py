@@ -7,6 +7,7 @@ import re
 import subprocess
 import threading
 import time
+import sys
 import winreg
 from ctypes import POINTER, Structure, WINFUNCTYPE, byref, c_byte, c_int, c_long, c_ubyte, c_ulong, c_void_p, c_wchar, sizeof, wintypes
 
@@ -254,6 +255,7 @@ def window_action(hwnd: int, what: str) -> None:
         take_focus(hwnd)
     elif what.startswith("workspace:"):
         try:
+            import_pyvda()
             from pyvda import AppView, get_virtual_desktops
             AppView(hwnd).move(get_virtual_desktops()[int(what[10:]) - 1])
         except Exception as error:
@@ -265,9 +267,27 @@ def window_action(hwnd: int, what: str) -> None:
             user32.keybd_event(key, 0, 3 if key != 0x10 else 2, 0)
 
 
+def desktops_work() -> bool:
+    try:
+        import_pyvda()
+        from pyvda import get_virtual_desktops
+        return bool(get_virtual_desktops())
+    except Exception as error:
+        print("[desktops]", type(error).__name__, error)
+        return False
+
+
+def import_pyvda() -> None:
+    """pyvda refuses a Windows whose name is not a number, such as the server that the tests run on."""
+    import platform
+    if "pyvda" not in sys.modules and not platform.release().isdigit():
+        platform.release = lambda: "11"
+
+
 def desktops() -> tuple[list[dict], int]:
     """The virtual desktops with how many windows each has, and the one shown."""
     try:
+        import_pyvda()
         from pyvda import VirtualDesktop, get_apps_by_z_order, get_virtual_desktops
         count: dict[int, int] = {}
         for app in get_apps_by_z_order(switcher_windows=True, current_desktop=False):
@@ -282,6 +302,7 @@ def desktops() -> tuple[list[dict], int]:
 
 
 def show_desktop(number: int) -> None:
+    import_pyvda()
     from pyvda import get_virtual_desktops
     get_virtual_desktops()[number - 1].go()
 

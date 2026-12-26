@@ -12,7 +12,7 @@ from PySide6.QtQml import QJSValue, QmlElement
 QML_IMPORT_NAME = "Quickshell.Io"
 QML_IMPORT_MAJOR_VERSION = 1
 
-POOL = ThreadPoolExecutor(max_workers=12, thread_name_prefix="command")
+POOL = ThreadPoolExecutor(max_workers=24, thread_name_prefix="command")
 TRACE = bool(os.environ.get("DYNO_TRACE"))
 router = None  # set by app.py: (command, Run) -> None
 
@@ -204,8 +204,9 @@ class Process(QObject):
         if self._run is not None:
             self._run.stdin += text
 
-    @Slot(int, name="signal")
-    def send_signal(self, number):
+    # The method has the slot's own name: PySide looks it up by that and otherwise calls itself for ever.
+    @Slot(int)
+    def signal(self, number):
         if self._run is not None:
             self._run.stop(number)
 

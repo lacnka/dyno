@@ -295,6 +295,8 @@ class Native(QObject):
             self.on_main(self._restack, wait=False)
         front = win.foreground()
         if front and (not self.window_order or self.window_order[0] != front):
+            if front not in [q["hwnd"] for q in self.panels]:
+                self.focus_owner = front
             self.window_order = [front] + [h for h in self.window_order if h != front][:50]
             self.windowEvent.emit("activewindowv2", hex(front)[2:])
         now = win.windows()
@@ -405,13 +407,16 @@ class Native(QObject):
             return
         self._style(p)
         if focus == 1:
-            front = win.foreground()
-            if front not in [q["hwnd"] for q in self.panels]:
-                self.focus_owner = front
-            window.requestActivate()
-            win.take_focus(p["hwnd"])
+            self._take_keyboard(p)
         elif focus == 0 and win.foreground() == p["hwnd"]:
             win.give_focus(self.focus_owner)
+
+    def _take_keyboard(self, p):
+        front = win.foreground()
+        if front not in [q["hwnd"] for q in self.panels]:
+            self.focus_owner = front
+        p["window"].requestActivate()
+        win.take_focus(p["hwnd"])
 
     def _style(self, p, through=None):
         through = p["through"] if through is None else through
@@ -701,6 +706,8 @@ class Native(QObject):
         handler = self.ipc.get(target)
         if handler is not None:
             handler.call(name, list(args))
+        # Opened by a key and not by a click: then the keyboard comes along, so that Escape closes it.
+        QTimer.singleShot(60, lambda: [self._take_keyboard(p) for p in self.panels if p["focus"] == 2 and p["hwnd"] and p["window"].isVisible()])
 
     def close(self):
         self.stopping = True
