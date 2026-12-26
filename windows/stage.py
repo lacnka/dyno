@@ -1,7 +1,10 @@
 """Copies the shell to windows/build/shell and changes the few places where Windows needs something else. The files of the
 shell itself stay as they are. A place that is not found any more stops the build."""
 import json
+import os
 import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -63,6 +66,12 @@ def main():
         path.write_text(text, encoding="utf-8", newline="\n")
     path = OUT / "components/settings/SettingsCatalog.js"
     path.write_text(catalog(path.read_text(encoding="utf-8")), encoding="utf-8", newline="\n")
+    # Windows draws with Direct3D: the shaders again, with that in them too.
+    qsb = shutil.which("pyside6-qsb", path=os.pathsep.join([str(Path(sys.executable).parent), str(Path(sys.executable).parent / "Scripts"), os.environ["PATH"]]))
+    if qsb is None:
+        raise SystemExit("pyside6-qsb is missing: pip install -r windows/requirements.txt")
+    for shader in sorted((OUT / "assets/ui-shaders").glob("*.frag")):
+        subprocess.run([qsb, "--glsl", "100 es,300 es,120,150", "--hlsl", "50", "-o", str(shader) + ".qsb", str(shader)], check=True)
     print("staged", OUT)
 
 

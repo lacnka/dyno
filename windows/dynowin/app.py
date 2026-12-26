@@ -144,7 +144,10 @@ def main(argv=None):
         app.installNativeEventFilter(keys)
         keys.register()
     if testing:
+        import faulthandler
+
         from . import selftest
+        faulthandler.dump_traceback_later(75, repeat=True, file=sys.stdout.file)
         runner = selftest.Runner(app, engine, native, root)
         QTimer.singleShot(1500, runner.start)
     app.aboutToQuit.connect(native.close)

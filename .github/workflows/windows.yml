@@ -47,6 +47,7 @@ jobs:
           if (-not $p.WaitForExit(240000)) { $p.Kill(); Write-Host "::error::It did not end by itself" }
           Copy-Item "$env:LOCALAPPDATA/DynoShell/log.txt" test-out/log.txt -ErrorAction SilentlyContinue
           Get-Content test-out/log.txt
+          if (Test-Path test-out/sheet.jpg) { "SHEET-START"; [Convert]::ToBase64String([IO.File]::ReadAllBytes("test-out/sheet.jpg"), "InsertLineBreaks"); "SHEET-END" }
           "exit code $($p.ExitCode), $([math]::Round((Get-Item dist/DynoShell.exe).Length / 1MB)) MB"
           if ($p.ExitCode -ne 0) { exit 1 }
 
