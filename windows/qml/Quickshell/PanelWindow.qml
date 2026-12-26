@@ -31,6 +31,8 @@ Window {
 
     flags: Qt.FramelessWindowHint | Qt.Tool | Qt.NoDropShadowWindowHint | Qt.WindowStaysOnTopHint
     visible: true
+    // A window declared inside another belongs to it, and then stays above it.
+    transientParent: null
 
     function takes(px, py) {
         return !root.mask || root.mask.contains(px, py)

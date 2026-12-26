@@ -155,10 +155,9 @@ def main(argv=None):
     native.close()
     if testing:
         code = runner.code
-    root.deleteLater()
+    tray.hide()
     sys.stdout.flush()
-    # Threads of Windows' own calls may still wait for an answer.
-    time.sleep(0.2)
+    # At once: threads may still wait for an answer of Windows, and Qt must not be taken apart below them.
     os._exit(code)
 
 

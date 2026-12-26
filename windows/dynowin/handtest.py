@@ -67,6 +67,8 @@ def steps(runner):
         yield 60
     yield 900
     runner.picture("typed")
+    middle = ((g.x() + g.width() // 2) * ratio, (g.y() + 200) * ratio)
+    check("the search is above the Settings window", under(*middle) == own)
     key(0x0D)
     for _ in range(20):
         yield 500
@@ -86,6 +88,7 @@ def steps(runner):
         user32.GetWindowRect(note, ctypes.byref(r))
         check("a maximised window leaves the top strip free", r.top >= 40 * ratio, r.top)
         runner.picture("maximised")
+        check("the app is above the Settings window", under(*middle) == note)
         native.windowAction(hex(note), "close")
         yield 1200
         check("window: close", not apps("notepad"))
@@ -93,6 +96,7 @@ def steps(runner):
     key(0x5B, 0x12, ord("C"))
     yield 1500
     check("Win+Alt+C opens the Control Centre", popup() != "", popup())
+    check("and it has the keyboard", win.foreground() == own, hex(win.foreground()))
     key(0x1B)
     yield 1200
     check("Escape closes it", popup() == "", popup())

@@ -3,6 +3,8 @@ import QtQuick.Window
 
 Window {
     id: root
+    // A window declared inside another belongs to it, and then stays above it.
+    transientParent: null
 
     property size minimumSize: Qt.size(0, 0)
     property size maximumSize: Qt.size(16777215, 16777215)
