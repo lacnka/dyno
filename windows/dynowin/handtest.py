@@ -219,7 +219,18 @@ def steps(runner):
     runner.picture("fullscreen")
     check("a game in fullscreen covers the Island", native.fullscreen and under(*island) != own, native.fullscreen)
     form.kill()
-    yield 1500
-    user32.SetCursorPos(int(island[0]), int(island[1]))
-    yield 300
-    check("and the Island is back after it", under(*island) == own)
+    # Its middle: the pills beside it come and go, and move the edges.
+    centre = ((g.x() + g.width() // 2) * ratio, island[1])
+    waited = 0
+    while waited < 6000:
+        yield 250
+        waited += 250
+        user32.SetCursorPos(int(centre[0]), int(centre[1]) + waited // 250 % 2)
+        if waited >= 750 and under(*centre) == own:
+            break
+    runner.picture("after-fullscreen")
+    name = ctypes.create_unicode_buffer(256)
+    user32.GetClassNameW(under(*centre), name, 256)
+    state = next((p["above"], p["through"]) for p in native.panels if p["window"] is panel)
+    check("and the Island is back after it", under(*centre) == own,
+          f"{waited} ms, fullscreen {native.fullscreen}, above and through {state}, there {name.value!r}, takes {panel.takes(g.width() // 2, 26)}, foreground {win.foreground():#x}")
