@@ -19,7 +19,7 @@
   <img alt="The Island with the pills beside it, and the Control Centre, the Calendar and the Weather popup" src="docs/images/hero-light.webp">
 </picture>
 
-**[Windows](#windows)** · **[Linux](#linux)** · **[User manual](docs/MANUAL.md)** · **[What's new](CHANGELOG.md)**
+**[Download for Windows](https://github.com/lacnka/dyno/releases/latest/download/DynoShell.exe)** · **[Windows](#windows)** · **[Linux](#linux)** · **[User manual](docs/MANUAL.md)** · **[What's new](CHANGELOG.md)**
 
 </div>
 
@@ -33,11 +33,11 @@ calendar, weather, notifications, search and Settings.
 
 One file, `DynoShell.exe`. No Hyprland, no Linux, nothing else to install.
 
-1. Sign in to GitHub: downloads from Actions need it.
-2. Open the [latest successful builds](https://github.com/lacnka/dyno/actions/workflows/windows.yml?query=branch%3Amain+is%3Asuccess),
-   click the top one, and download **DynoShell** under **Artifacts** at the bottom. GitHub keeps a build for 90 days.
-3. Extract the zip, put `DynoShell.exe` where it can stay, and double-click it.
-4. The program is not signed, so Windows may warn about it: **More info**, then **Run anyway**.
+1. **[Download DynoShell.exe](https://github.com/lacnka/dyno/releases/latest/download/DynoShell.exe)** (about 80 MB). No GitHub account needed.
+2. Put it where it can stay, and double-click it.
+3. The program is not signed, so Windows may warn about it: **More info**, then **Run anyway**.
+
+To update, choose **Quit** from its icon near the clock, download it again and replace the file. Your settings stay.
 
 Right-click its icon near the clock for **Start with Windows** and **Quit**.
 

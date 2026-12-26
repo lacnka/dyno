@@ -66,3 +66,43 @@ jobs:
         with:
           name: DynoShell
           path: windows/dist/DynoShell.exe
+
+  # The public download: one release that always has the newest program that passed. The tag is no version number,
+  # so the updater on Linux (scripts/dynoshell-update) leaves it alone.
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency: windows-release
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: DynoShell
+
+      - name: Publish
+        run: |
+          # An older build that ends later must not replace a newer one.
+          newest=$(gh api "repos/$GH_REPO/commits/main" -q .sha)
+          if [ "$(gh api "repos/$GH_REPO/compare/$GITHUB_SHA...$newest" -q .status)" = behind ]; then echo "main went back; nothing published"; exit 0; fi
+          if gh release view windows > /dev/null 2>&1; then
+            now=$(gh api "repos/$GH_REPO/git/ref/tags/windows" -q .object.sha)
+            if [ "$(gh api "repos/$GH_REPO/compare/$now...$GITHUB_SHA" -q .status)" = behind ]; then echo "a newer one is there"; exit 0; fi
+          fi
+          sha256sum DynoShell.exe > DynoShell.exe.sha256
+          title="DynoShell for Windows $(cat VERSION)"
+          { cat windows/RELEASE.md; echo; echo "Built from ${GITHUB_SHA::7} on $(date -u +%F). SHA-256: \`$(cut -d' ' -f1 DynoShell.exe.sha256)\`"; } > notes.md
+          if gh release view windows > /dev/null 2>&1; then
+            gh release upload windows DynoShell.exe DynoShell.exe.sha256 --clobber
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/windows" -f sha="$GITHUB_SHA" -F force=true > /dev/null
+            gh release edit windows --title "$title" --notes-file notes.md --latest
+          else
+            gh release create windows DynoShell.exe DynoShell.exe.sha256 --target "$GITHUB_SHA" --title "$title" --notes-file notes.md --latest
+          fi
