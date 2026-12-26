@@ -132,7 +132,7 @@ The current version is **1.5.0** (it is written in the file `VERSION`).
 ### The short way: run it from its folder
 
 `./dyno` in the folder of DynoShell starts it, with nothing installed and nothing in `~/.config/hypr` changed. The
-[README](../README.md#run-it) says what it does inside Hyprland and in a text console. The rest of this chapter is for
+[README](../README.md#linux) says what it does inside Hyprland and in a text console. The rest of this chapter is for
 installing it for good.
 
 ### What you need

@@ -35,7 +35,7 @@ One file, `DynoShell.exe`. No Hyprland, no Linux, nothing else to install.
 
 1. Sign in to GitHub: downloads from Actions need it.
 2. Open the [latest successful builds](https://github.com/lacnka/dyno/actions/workflows/windows.yml?query=branch%3Amain+is%3Asuccess),
-   click the top one, and download **DynoShell** under **Artifacts** at the bottom.
+   click the top one, and download **DynoShell** under **Artifacts** at the bottom. GitHub keeps a build for 90 days.
 3. Extract the zip, put `DynoShell.exe` where it can stay, and double-click it.
 4. The program is not signed, so Windows may warn about it: **More info**, then **Run anyway**.
 
@@ -50,7 +50,7 @@ Right-click its icon near the clock for **Start with Windows** and **Quit**.
 | Win + Alt + N | Notifications |
 | Win + Alt + S | Settings |
 
-Every build is opened and used with a real mouse and keyboard on a Windows machine of GitHub. That machine has no
+Every build is opened and tried on a Windows machine of GitHub, with simulated clicks and key presses. That machine has no
 speakers, Wi-Fi, Bluetooth, battery or music player, so those parts are not tested yet. All shortcuts, what differs
 from Linux and where the log is: [windows/README.md](windows/README.md).
 
@@ -78,9 +78,8 @@ Two programs have to be on the system, because they are built for it: **Hyprland
 
 Marked *Linux*: done by Hyprland or a Linux program, so not in the Windows version.
 
-
 - **[The Island](docs/MANUAL.md#the-island)** with pills beside it for workspaces, tray, music, timers and
-  notifications, in three shapes: squircle, notch or round.
+  notifications, in three shapes: squircle, notch or round. *Linux*: the tray.
 - **[Popups](docs/MANUAL.md#popups)**: Control Centre, Calendar with reminders and a timer, Weather, System Dashboard,
   Spotlight search, clipboard and emoji, Power.
 - **[Notifications](docs/MANUAL.md#notifications)** on the Island and in a grouped centre, with Do Not Disturb.

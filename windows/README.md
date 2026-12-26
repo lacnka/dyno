@@ -27,4 +27,4 @@ Settings are in `%APPDATA%\dynoshell`, the log is `%LOCALAPPDATA%\DynoShell\log.
 
 `stage.py` copies the shell and changes the few places that need it. `qml/Quickshell` is the part of Quickshell that the shell uses,
 written for Windows. `dynowin/commands.py` answers the Linux commands of the shell with calls to Windows; no command is run in a Linux shell.
-The `windows` workflow builds the program and uses it with a real mouse and keyboard (`dynowin/handtest.py`).
+The `windows` workflow builds the program and tries it with simulated clicks and key presses (`dynowin/handtest.py`).
