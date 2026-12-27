@@ -27,9 +27,9 @@
 
 ### Short preview
 
-[<img alt="Short preview: DynoShell for Windows in 43 seconds" src="docs/images/video-short-preview.webp" width="640">](docs/videos/short-preview.mp4)
+[<img alt="Short preview: DynoShell for Windows in 51 seconds" src="docs/images/video-short-preview.webp" width="640">](docs/videos/short-preview.mp4)
 
-<sub>The tour is 3:28 long, the preview 0:43. Click one to open its file, then download it to watch.<br>
+<sub>The tour is 3:28 long, the preview 0:51. Click one to open its file, then download it to watch.<br>
 The real interface of the Windows version, recorded with sample apps and data.<br>
 Music: Janji – Heroes Tonight (feat. Johnning); it belongs to its owner and is not under the licence of this project.</sub>
 
