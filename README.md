@@ -20,7 +20,7 @@
   <img alt="The Island with the pills beside it, and the Control Centre, the Calendar and the Weather popup" src="docs/images/hero-light.webp">
 </picture>
 
-**[Download for Windows](https://github.com/lacnka/dyno/releases/latest/download/DynoShell.exe)** · **[Windows](#windows)** · **[Linux](#linux)** · **[User manual](docs/MANUAL.md)** · **[What's new](CHANGELOG.md)**
+**[Download for Windows](https://github.com/lacnka/dyno/releases/latest/download/DynoShell.exe)** · **[Windows](#windows)** · **[Linux: get the original](https://github.com/falaaaaaaafel/dynoshell)** · **[User manual](docs/MANUAL.md)** · **[What's new](CHANGELOG.md)**
 
 ### Feature tour
 
@@ -39,8 +39,8 @@ Music: Janji – Heroes Tonight (feat. Johnning); it belongs to its owner and is
 A small pill at the top of the screen shows the time. Click it and it opens into everything else: Control Centre,
 calendar, weather, notifications, search and Settings.
 
-> This is a copy of [falaaaaaaafel/dynoshell](https://github.com/falaaaaaaafel/dynoshell) 1.5.0, with a version for
-> Windows added and a Linux version that runs straight from its folder. [What is different](CHANGELOG.md).
+> This is a copy of [falaaaaaaafel/dynoshell](https://github.com/falaaaaaaafel/dynoshell) 1.5.0, made into a
+> program for Windows. [What is different](CHANGELOG.md).
 
 ## Windows
 
@@ -70,23 +70,8 @@ from Linux and where the log is: [windows/README.md](windows/README.md).
 
 ## Linux
 
-```sh
-git clone https://github.com/lacnka/dyno.git
-cd dyno
-./dyno
-```
-
-- **Inside Hyprland** it starts next to the config you have, `hyprland.conf` or `hyprland.lua`. With a `hyprland.conf`
-  it also binds Super + Space (search), C (Control Centre), D (dashboard) and . (emoji, clipboard), unless your config
-  uses that key.
-- **In a text console** it starts Hyprland with the config that comes along, so every part of Settings works. Your
-  screens, keyboard layout and login apps are copied from your config the first time. Nothing in `~/.config/hypr` is
-  changed: start Hyprland as before and you have your old desktop.
-
-`./dyno stop` closes it, `./dyno check` lists what is missing, `./dyno help` shows the line that starts it at login.
-
-Two programs have to be on the system, because they are built for it: **Hyprland 0.55+** and **Quickshell 0.3** (on Arch
-`sudo pacman -S --needed hyprland quickshell`).
+For Linux, get the original: **[DynoShell by falaaaaaaafel](https://github.com/falaaaaaaafel/dynoshell#install)**. It is a complete desktop shell for
+Hyprland, and its page has the download, the requirements and the install steps.
 
 ## Features
 
@@ -133,17 +118,6 @@ On Linux nothing polls while idle: everything follows events, and timers stop wh
 </table>
 
 <sub>Pictures are drawn by the real code with sample data. Every page has its picture in the [manual](docs/MANUAL.md), which is written for Linux.</sub>
-
-## Optional programs on Linux
-
-Everything works without these, apart from the feature named: `cliphist` and `wl-clipboard` (clipboard history), `grim`
-(screenshots), `wf-recorder` (recording), `brightnessctl` or `ddcutil` (brightness), `libnotify` (reminders and battery
-notices). Volume and sounds use what PipeWire brings. [The whole list](docs/COMPATIBILITY.md#external-programs).
-
-## Install for good on Linux
-
-Not needed for `./dyno`. `scripts/install.sh` copies the shell to `~/.config/quickshell/dynoshell` and can make it your
-Hyprland config; it asks before each step and keeps a copy of what it replaces. `scripts/uninstall.sh` undoes it.
 
 ## Documentation
 

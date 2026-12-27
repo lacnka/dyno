@@ -129,11 +129,9 @@ The current version is **1.5.0** (it is written in the file `VERSION`).
 
 ![DynoShell: the Island with the pills beside it, the Control Centre, the Calendar and the Weather popup](images/hero-dark.webp)
 
-### The short way: run it from its folder
+**Windows:** download `DynoShell.exe`, see the [README](../README.md#windows). The rest of this chapter is for Linux.
 
-`./dyno` in the folder of DynoShell starts it, with nothing installed and nothing in `~/.config/hypr` changed. The
-[README](../README.md#linux) says what it does inside Hyprland and in a text console. The rest of this chapter is for
-installing it for good.
+**Linux:** get DynoShell from the original, [falaaaaaaafel/dynoshell](https://github.com/falaaaaaaafel/dynoshell).
 
 ### What you need
 
@@ -141,7 +139,7 @@ You need these three things. Without them DynoShell does not run.
 
 | You need | Notes |
 |---|---|
-| Hyprland **0.55 or newer** | `./dyno` in a text console brings the Lua config that every setting needs. To install it for good instead, let DynoShell be your Hyprland config: the installer asks, and **Settings > Hyprland** offers it later. Your old file is kept. |
+| Hyprland **0.55 or newer** | Let DynoShell be your Hyprland config, so that every setting works: the installer asks, and **Settings > Hyprland** offers it later. Your old file is kept. |
 | Quickshell **0.3.x**, built for Qt **6.12** | Quickshell gives you the `qs` command. |
 | A Wayland session | DynoShell shows one Island, on the main screen. Several monitors are not supported yet. |
 
@@ -187,8 +185,8 @@ found).
 2. Download DynoShell with git and go into its folder:
 
    ```sh
-   git clone https://github.com/lacnka/dyno.git
-   cd dyno
+   git clone https://github.com/falaaaaaaafel/dynoshell.git
+   cd dynoshell
    ```
 
 3. Check what is installed (optional, changes nothing):
