@@ -32,6 +32,19 @@ jobs:
         working-directory: windows
         run: python test_win.py
 
+      - name: Lock Windows and open it again
+        if: success() || failure()
+        shell: pwsh
+        working-directory: windows
+        run: |
+          $p = Start-Process python -ArgumentList ".","--test","--lock","--out=test-lock" -PassThru
+          if (-not $p.WaitForExit(150000)) { $p.Kill(); Write-Host "::error::It did not end by itself" }
+          Get-Content "$env:LOCALAPPDATA/DynoShell/log.txt"
+          Get-Content C:/Windows/Temp/dyno-unlock.txt -ErrorAction SilentlyContinue
+          if (Test-Path test-lock/sheet.jpg) { "LOCKSHEET-START"; [Convert]::ToBase64String([IO.File]::ReadAllBytes("test-lock/sheet.jpg"), "InsertLineBreaks"); "LOCKSHEET-END" }
+          Remove-Item "$env:LOCALAPPDATA/DynoShell","$env:APPDATA/dynoshell" -Recurse -Force -ErrorAction SilentlyContinue
+          if ($p.ExitCode -ne 0) { exit 1 }
+
       - name: Record the screen
         if: success() || failure()
         working-directory: windows

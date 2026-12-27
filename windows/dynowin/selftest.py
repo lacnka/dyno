@@ -40,11 +40,14 @@ class Runner:
                        ("", lambda: None, 4000), ("settings", lambda: native.ask("island", "settings"), 3500),
                        ("lock-page", lambda: self.page("lockscreen", 0), 1500), ("lock-page-passcode", lambda: self.page("lockscreen", 560), 900)]
 
+        if "--lock" in sys.argv:
+            self.steps = [("idle", lambda: None, 2500)]
+
     def start(self):
         if not self.steps:
             if sys.platform == "win32":
-                from . import handtest
-                self.hand = handtest.steps(self)
+                from . import handtest, locktest
+                self.hand = (locktest if "--lock" in sys.argv else handtest).steps(self)
                 return self.next()
             return self.finish()
         name, act, wait = self.steps.pop(0)
@@ -89,6 +92,7 @@ class Runner:
         print("CHECK", "ok  " if good else "FAIL", name, "" if more == "" else f"({more})", flush=True)
         if not good:
             self.code = 1
+        return good
 
     def picture(self, name):
         whole = self.native.picture_of(self.native.screens_now[0]["name"])
