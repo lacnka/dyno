@@ -57,7 +57,7 @@ Item {
             height: 18
 
             settings: root.settings
-            source: root.settings.settingsIconSource(root.chosenNow ? "check" : "reset")
+            source: root.settings.settingsIconSource(root.chosenNow ? "check" : "arrow-down")
             tintColor: "white"
         }
     }

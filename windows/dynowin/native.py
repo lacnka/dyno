@@ -17,6 +17,7 @@ from urllib.parse import quote, unquote
 from PySide6.QtCore import Property, QBuffer, QIODevice, QMetaObject, QObject, QPoint, QRect, QSize, Qt, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QCursor, QGuiApplication, QImage, QPainter
 from PySide6.QtQuick import QQuickImageProvider
+from shiboken6 import isValid
 
 from . import commands, lock, paths, updater
 from .paths import IS_WINDOWS, to_shell, to_system
@@ -502,6 +503,7 @@ class Native(QObject):
     def _follow_pointer(self):
         at = QCursor.pos()
         inside = False
+        self.panels[:] = [p for p in self.panels if isValid(p["window"])]  # one that went with its screen
         for p in self.panels:
             window = p["window"]
             if not window.isVisible() or not p["hwnd"]:
@@ -702,7 +704,7 @@ class Native(QObject):
             number = self.notify(f"DynoShell is now {here}", "The update is installed. Your settings are as they were.", actions=[{"identifier": "show", "text": "Updates"}])
             self.own_buttons[number] = {"show": show}
         elif "--channel" in args and offer and state["prepared"] and offer["version"] != state["declined"] and not updater.told(offer["version"]):
-            number = self.notify(f"DynoShell {offer['version']} is ready", "Installing it takes about half a minute. DynoShell closes and comes back by itself.",
+            number = self.notify(f"DynoShell {offer['version']} is ready", "DynoShell closes and is back in half a minute.",
                                  actions=[{"identifier": "install", "text": "Update now"}, {"identifier": "show", "text": "What's new"}])
             self.own_buttons[number] = {"install": lambda: self.ask("updates", "install"), "show": show}
         elif "--apply" in args or "--rollback" in args:
