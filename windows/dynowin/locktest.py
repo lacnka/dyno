@@ -59,11 +59,10 @@ def steps(runner):
         island = ((g.x() + g.width() // 2) * ratio, (g.y() + 26) * ratio)
         beside = ((g.x() + 20) * ratio, (g.y() + 400) * ratio)
         frames = beat["frames"]
-        for by in (0, 3, 6, 3):  # it opens when the mouse moves on it
-            ctypes.windll.user32.SetCursorPos(int(island[0]) + by, int(island[1]))
-            yield 400
+        yield from click(*island)  # makes it wide
+        yield 1200
         wide = [x for x in range(0, g.width(), 4) if panel.takes(x, 26)]
-        island = (island[0] + 130 * ratio, island[1])  # the last button, the Control Centre
+        island = (island[0] + 130 * ratio, island[1])  # its last button, the Control Centre
         yield from click(*island)
         yield 1500
         runner.picture("opened-" + when)
