@@ -113,6 +113,8 @@ class SecondLock(QObject):
         print("[lock] Windows is", "locked" if locked else "unlocked")
         if locked and self.forgotten == "asked":
             self.forgotten = "locked"
+        if self.guard is not None:
+            self.guard.pause(locked)
         self.sessionLockedChanged.emit()
         if locked:
             return
@@ -146,6 +148,7 @@ class SecondLock(QObject):
                 self.native.focus_owner = front
             self.native.locked = True
             self.guard = win.KeyGuard()
+            self.guard.pause(self.session_locked)
             self.watch.start()
             QTimer.singleShot(1000, self._lock_windows)
         self._stay()
@@ -170,7 +173,7 @@ class SecondLock(QObject):
         """Above everything and with the keyboard, for as long as it is there."""
         if self.guard is not None:
             self.guard.alive = time.monotonic()
-        if not self.covers or self.session_locked:
+        if not self.covers or self.session_locked or win.session_locked():
             return
         there = list(self.covers.values())
         win.keep_over(there)

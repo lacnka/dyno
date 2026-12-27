@@ -56,7 +56,7 @@ def steps(runner):
 
     def works(when):
         row = [x for x in range(0, g.width(), 4) if panel.takes(x, 26)]
-        island = ((g.x() + g.width() // 2) * ratio, (g.y() + 26) * ratio)
+        island = ((g.x() + row[-3]) * ratio, (g.y() + 26) * ratio)
         beside = ((g.x() + 20) * ratio, (g.y() + 400) * ratio)
         frames = beat["frames"]
         yield from click(*island)
@@ -73,6 +73,7 @@ def steps(runner):
         check(f"{when}: Alt+Space opens the search", popup() == "spotlight", popup())
         native.ask("island", "close")
         yield 1200
+        check(f"{when}: the Island still draws", beat["frames"] - frames > 60, beat["frames"] - frames)
         check(f"{when}: it never stood still", beat["worst"] < 1.5, f"{beat['worst']:.1f} s")
         beat["worst"] = 0.0
 

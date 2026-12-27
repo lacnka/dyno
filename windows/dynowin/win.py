@@ -38,7 +38,7 @@ user32.GetDC.restype = c_void_p
 user32.GetDC.argtypes = [HWND]
 user32.ReleaseDC.argtypes = [HWND, c_void_p]
 gdi32.SetDeviceGammaRamp.argtypes = [c_void_p, c_void_p]
-for _name in ("IsWindow", "IsWindowVisible", "IsIconic", "IsZoomed", "GetWindowTextLengthW", "SetForegroundWindow", "BringWindowToTop"):
+for _name in ("IsWindow", "IsHungAppWindow", "IsWindowVisible", "IsIconic", "IsZoomed", "GetWindowTextLengthW", "SetForegroundWindow", "BringWindowToTop"):
     getattr(user32, _name).argtypes = [HWND]
 user32.GetWindowTextW.argtypes = [HWND, wintypes.LPWSTR, c_int]
 user32.GetClassNameW.argtypes = [HWND, wintypes.LPWSTR, c_int]
@@ -110,8 +110,9 @@ def set_above(hwnd: int, above: bool) -> str:
     if raised():
         return "asked"
     # Windows sometimes does nothing here while another program is in front. Sharing that program's input helps.
-    mine, front = kernel32.GetCurrentThreadId(), user32.GetWindowThreadProcessId(user32.GetForegroundWindow(), None)
-    if front and front != mine and user32.AttachThreadInput(mine, front, True):
+    other = user32.GetForegroundWindow()
+    mine, front = kernel32.GetCurrentThreadId(), user32.GetWindowThreadProcessId(other, None)
+    if front and not user32.IsHungAppWindow(other) and front != mine and user32.AttachThreadInput(mine, front, True):
         try:
             if raised():
                 return "shared input"
@@ -185,6 +186,7 @@ class KeyGuard:
         self.thread = 0
         self.ended = False
         self.win_held = False
+        self.paused = False
         self.works = False
         threading.Thread(target=self._run, daemon=True).start()
 
@@ -202,7 +204,7 @@ class KeyGuard:
         user32.UnhookWindowsHookEx(hook)
 
     def _key(self, code, what, data):
-        if code == 0 and time.monotonic() - self.alive < 3:
+        if code == 0 and not self.paused and time.monotonic() - self.alive < 3:
             key = KBDLLHOOKSTRUCT.from_address(data)
             up, alt = bool(key.flags & 0x80), bool(key.flags & 0x20)
             if key.vk in (0x5B, 0x5C):
@@ -215,6 +217,10 @@ class KeyGuard:
                 if not up:
                     return 1
         return user32.CallNextHookEx(None, code, what, data)
+
+    def pause(self, on):
+        """While Windows is locked. The key that locked it may never be seen to go up."""
+        self.paused, self.win_held = on, False
 
     def stop(self):
         self.ended = True
@@ -327,7 +333,9 @@ def windows() -> list[dict]:
 
 
 def foreground() -> int:
-    return int(user32.GetForegroundWindow() or 0)
+    """The window with the keyboard. The lock screen of Windows is none to go back to: it is put to sleep afterwards."""
+    hwnd = int(user32.GetForegroundWindow() or 0)
+    return 0 if hwnd and program_of(hwnd) == "LockApp" else hwnd
 
 
 def is_fullscreen() -> bool:

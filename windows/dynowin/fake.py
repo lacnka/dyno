@@ -90,4 +90,5 @@ class Wifi:
 class KeyGuard:
     alive = 0
     works = True
+    def pause(self, on): pass
     def stop(self): pass

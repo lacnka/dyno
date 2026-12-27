@@ -2,12 +2,20 @@
 
 All of them are DynoShell 1.5.0. **[Download the newest](https://github.com/lacnka/dyno/releases/latest/download/DynoShell.exe)**
 
-## Build 4 - 2026-12-27 (newest)
+## Build 5 - 2026-12-27 (newest)
+
+### Fixed
+- The Island stood still after Windows was locked and opened again.
+
+## Build 4 - 2026-12-27
 
 ### New
 - A second lock screen in DynoShell's style, after the one of Windows: large clock, your music, your picture and its own passcode.
   It comes after Win + L, after sleep and when you lock from the Control Centre. Set the passcode, or turn it off, in **Settings > Lock Screen**.
 - **Forgot passcode?** on the lock screen: sign in to Windows again and the old passcode is gone.
+
+### Known problem
+- The Island stands still after Windows was locked and opened again (fixed in build 5).
 
 ## Build 3 - 2026-12-26
 

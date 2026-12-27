@@ -9,6 +9,9 @@ import time
 from pathlib import Path
 
 os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
+# Qt asks for the next frame when the monitor says so. After Windows was locked, a window that was there before may never hear from it again
+# and stands still for good (Qt 6.12, qdxgivsyncservice.cpp: only a new frame would connect it anew). Timed by Qt itself it goes on.
+os.environ.setdefault("QT_D3D_NO_VBLANK_THREAD", "1")
 os.environ.setdefault("QT_QUICK_FLICKABLE_WHEEL_DECELERATION", "5000")
 
 from PySide6.QtCore import QTimer, QUrl, QtMsgType, qInstallMessageHandler  # noqa: E402
