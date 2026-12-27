@@ -55,6 +55,12 @@ jobs:
         working-directory: windows
         run: pyinstaller --noconfirm --clean dynoshell.spec
 
+      # Before the next one, which leaves Windows locked: DynoShell does not update then.
+      - name: Update it by itself, and go back
+        if: success() || failure()
+        working-directory: windows
+        run: python test_update.py
+
       - name: Open every part of the program
         if: success() || failure()
         shell: pwsh
@@ -68,11 +74,6 @@ jobs:
           if (Test-Path test-out/sheet.jpg) { "SHEET-START"; [Convert]::ToBase64String([IO.File]::ReadAllBytes("test-out/sheet.jpg"), "InsertLineBreaks"); "SHEET-END" }
           "exit code $($p.ExitCode), $([math]::Round((Get-Item dist/DynoShell.exe).Length / 1MB)) MB"
           if ($p.ExitCode -ne 0) { exit 1 }
-
-      - name: Update it by itself, and go back
-        if: success() || failure()
-        working-directory: windows
-        run: python test_update.py
 
       - name: What the updater will read
         run: python windows/manifest.py windows/dist/DynoShell.exe update.json
