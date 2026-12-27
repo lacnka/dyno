@@ -56,7 +56,7 @@ def steps(runner):
 
     def works(when):
         row = [x for x in range(0, g.width(), 4) if panel.takes(x, 26)]
-        island = ((g.x() + row[-3]) * ratio, (g.y() + 26) * ratio)
+        island = ((g.x() + g.width() // 2) * ratio, (g.y() + 26) * ratio)
         beside = ((g.x() + 20) * ratio, (g.y() + 400) * ratio)
         frames = beat["frames"]
         ctypes.windll.user32.SetCursorPos(int(island[0]), int(island[1]))
