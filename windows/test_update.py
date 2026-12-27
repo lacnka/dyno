@@ -44,7 +44,7 @@ def wait(what, seconds):
         try:
             if what():
                 return True
-        except (OSError, ValueError, KeyError, psutil.Error):
+        except (OSError, ValueError, KeyError, TypeError, psutil.Error):  # nothing there yet
             pass
         time.sleep(0.5)
     return False
