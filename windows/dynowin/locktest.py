@@ -59,12 +59,17 @@ def steps(runner):
         island = ((g.x() + row[-3]) * ratio, (g.y() + 26) * ratio)
         beside = ((g.x() + 20) * ratio, (g.y() + 400) * ratio)
         frames = beat["frames"]
+        ctypes.windll.user32.SetCursorPos(int(island[0]), int(island[1]))
+        yield 1200
+        # It is wide now; the last picture on it opens the Control Centre.
+        wide = [x for x in range(0, g.width(), 4) if panel.takes(x, 26)]
+        island = ((g.x() + wide[-1] - 50) * ratio, island[1])
         yield from click(*island)
         yield 1500
         runner.picture("opened-" + when)
         state = next((p["above"], p["through"]) for p in native.panels if p["window"] is panel)
         check(f"{when}: a click on the Island opens it", popup() != "" and under(*island) == own,
-              f"popup {popup()!r}, frames {beat['frames'] - frames}, wide {len(row) * 4}, fullscreen {native.fullscreen}, locked {native.locked}, above and through {state}, front {front()}")
+              f"popup {popup()!r}, frames {beat['frames'] - frames}, wide {len(row) * 4} then {len(wide) * 4}, fullscreen {native.fullscreen}, locked {native.locked}, above and through {state}, front {front()}")
         yield from click(*beside)
         yield 1200
         check(f"{when}: a click elsewhere closes it", popup() == "", popup())
