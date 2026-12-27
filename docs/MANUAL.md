@@ -3300,7 +3300,7 @@ This page shows no error messages. If an option seems to do nothing:
 This page sets what the Control Centre shows and in which order, its buttons, the media card, how long Caffeine stays on, and the clipboard history. Open it from **DynoShell > Control Centre** in the sidebar. This page has no tabs. It starts with a preview of the Control Centre as you set it.
 The button beside the power button in the Control Centre opens it too.
 
-![The Control Centre page in dark mode](images/manual-settings-controlcentre-dark.png)
+![The Control Centre page in dark mode](images/manual-settings-controlcentre-dark.webp)
 
 #### Options
 
