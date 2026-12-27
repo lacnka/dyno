@@ -33,6 +33,7 @@ CHANGES = {
         }
 
         Text {
+            textFormat: Text.PlainText
             anchors.horizontalCenter: parent.horizontalCenter
 
             visible: SecondLock.passcodeSet

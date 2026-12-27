@@ -6,6 +6,8 @@ from pathlib import Path
 from PySide6.QtCore import QEvent, QRect, Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QImage, QKeyEvent, QPainter
 
+from .commands import win
+
 POPUPS = ["control-centre", "dashboard", "spotlight", "calendar", "weather", "power", "input", "notifications"]
 
 
@@ -21,6 +23,9 @@ class Runner:
             self.steps.append((name, lambda n=name: native.ask("island", "toggle", n), 2600))
             self.steps.append(("", lambda: native.ask("island", "close"), 900))
         lock = native.lock
+        # Windows is really locked only at the very end: nobody could sign in to this machine again.
+        self.real = win.lock, win.session_locked
+        win.lock, win.session_locked = lambda: print("[test] Windows would lock"), lambda: lock.session_locked
         self.steps += [("", lambda: native.ask("lock", "lock"), 2500), ("lock-open", lambda: self.check("the lock screen covers every screen", len(lock.covers) == len(native.screens_now), len(lock.covers)), 200),
                        ("", lambda: self.enter(""), 1800), ("", lambda: self.check("without a passcode Enter opens it", not lock.covers and not native.locked), 100),
                        ("", lambda: self.check("a passcode of 3 letters is refused", lock.setPasscode("", "abc") != "" and not lock.passcodeSet), 100),

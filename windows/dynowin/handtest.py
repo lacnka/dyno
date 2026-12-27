@@ -309,6 +309,7 @@ def steps(runner):
         check("and the Island is still above it", under(*centre) == own)
 
     # The last one: the real thing, if this machine can do it.
+    win.lock, win.session_locked = runner.real
     win.lock()
     yield 3000
     print("note: Windows locked:", win.session_locked(), "and the second lock screen is up:", bool(lock.covers))
