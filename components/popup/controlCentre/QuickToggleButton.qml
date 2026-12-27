@@ -13,6 +13,9 @@ Item {
     property string offIconName: ""
     required property string accessibleName
 
+    // The words under it ("" = only the icon).
+    property string label: ""
+
     property bool active: false
     property bool busy: false
     property int countdown: 0
@@ -27,7 +30,6 @@ Item {
 
     implicitWidth: 64
 
-    // Accessible name without visible text.
     Accessible.name: root.accessibleName
     Accessible.description: root.note
 
@@ -43,15 +45,41 @@ Item {
         ? settings.islandColors.common.textOnAccent
         : settings.islandColors.controlCentre.text
 
+    readonly property int nameHeight: root.label !== "" ? settings.controlCentreQuickToggleNameHeight : 0
+
+    Text {
+        anchors.top: tile.bottom
+        anchors.topMargin: 5
+        width: parent.width
+        height: root.nameHeight - 5
+
+        visible: root.label !== ""
+
+        textFormat: Text.PlainText
+        text: root.label
+        fontSizeMode: Text.HorizontalFit
+        minimumPixelSize: 8
+        elide: Text.ElideRight
+        horizontalAlignment: Text.AlignHCenter
+
+        color: root.settings.islandColors.controlCentre.secondaryText
+        opacity: tile.opacity
+
+        font.family: root.settings.fontFamily
+        font.pixelSize: 10
+    }
+
     // =================================
     // TILE SURFACE
     // =================================
 
     Rectangle {
+        id: tile
 
-        anchors.centerIn: parent
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: (root.height - root.nameHeight - height) / 2
 
-        width: Math.min(root.width, root.height)
+        width: Math.min(root.width, root.height - root.nameHeight)
         height : width
 
         radius: width / 2

@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from shell_start_test import run_once  # noqa: E402
 
 # Every check in ShellPopups.qml.tmpl; one that silently stops reporting fails the test.
-EXPECTED_CHECKS = 41
+EXPECTED_CHECKS = 55
 
 
 def main() -> int:

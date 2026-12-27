@@ -526,6 +526,9 @@ PanelWindow {
             property string dndScheduleEnd: "07:00"
             property int caffeineAutoStopMinutes: 0
             property bool controlCentreMediaLarge: false
+            property string controlCentreParts: "media,levels,connections,buttons"
+            property string controlCentreButtons: "dnd,caffeine,screenshot,recording,localsend,darkmode"
+            property bool controlCentreButtonNames: false
             property string notificationMutedApps: "[]"
             property bool notificationSuppressDaemonBanners: true
 
@@ -1591,6 +1594,13 @@ PanelWindow {
         quickToggleService: quickToggleBackend
         levelsService: levelsBackend
         capabilityService: capabilityBackend
+
+        onSettingsRequested: page => {
+            panel.activePopup = ""
+            if (page !== "")
+                settingsWindow.openPage(page, "")
+            panel.openSettings()
+        }
     }
 }
 

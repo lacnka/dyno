@@ -12,7 +12,11 @@ var REQUIRED = {
     screenshot: ["grim", "wl-copy"],
     recording: ["wf-recorder"],
     localsend: ["localsend"],
-    darkmode: []
+    darkmode: [],
+    nightlight: ["hyprsunset"],
+    mute: [],
+    lock: [],
+    settings: []
 }
 
 // `has(name)` -> bool (CapabilityManager.has). Returns the missing programs.

@@ -62,7 +62,7 @@ var PAGES = [
       subtitle: "Position, shape, what the idle Island shows and how its popups sit." },
     { id: "controlcentre", group: "shell", label: "Control Centre", icon: "controlcentre",
       component: "ControlCentrePage",
-      subtitle: "Media card, Caffeine and clipboard history." },
+      subtitle: "What it shows and in which order, its buttons, Caffeine and clipboard history." },
     { id: "notifications", group: "shell", label: "Notifications", icon: "notifications",
       component: "NotificationsPage",
       subtitle: "Banners, Mako and the Do Not Disturb schedule." },
@@ -431,6 +431,7 @@ var ENTRIES = [
     { page: "notifications", title: "Mute an app", keywords: "muted apps mute silence block application app notifications banner", top: true, tab: "muted" },
 
     // Control Centre
+    { page: "controlcentre", title: "Names under the buttons", keywords: "labels text words tiles toggles customise customize edit order parts arrange move hide add remove layout quick night light mute lock" },
     { page: "controlcentre", title: "Large media card", keywords: "music artwork blur cover player" },
     { page: "controlcentre", title: "Caffeine turns itself off after", keywords: "caffeine sleep idle inhibit stay awake timer" },
     { page: "controlcentre", title: "Record clipboard history", keywords: "clipboard copy paste history privacy password record" },

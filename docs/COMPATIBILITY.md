@@ -41,6 +41,7 @@ just the feature listed.
 | `wl-paste`, `wl-copy`, `cliphist` | Clipboard history, screenshot copy |
 | `grim`, `wf-recorder`, `pactl` | Screenshot, screen recording, microphone source |
 | `pw-play` (PipeWire) or `paplay` (PulseAudio) | Ringtones, alarms and event sounds. `udevadm` (systemd) is also watched for USB plug sounds while they are on |
+| `hyprsunset` | Night light (Settings > Display, and its button in the Control Centre) |
 | `wpctl`, `brightnessctl` | Control Centre volume and brightness sliders, the volume and brightness keys (PipeWire/WirePlumber; backlight device) |
 | `notify-send` (libnotify) | Reminders, battery notices and the notice of a saved recording |
 | `ddcutil` | The brightness slider and keys also drive external monitors over DDC/CI. Needs the `i2c-dev` kernel module and access to `/dev/i2c-*` (usually the `i2c` group). Monitors are probed once (it takes seconds), and again when one is plugged in; each is scaled to its own maximum. Written against 2.x and 3.0 |

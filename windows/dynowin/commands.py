@@ -25,7 +25,7 @@ else:
 
 native = None  # set by app.py
 
-HAS = {"systemctl", "getent", "systemd-inhibit", "wl-paste", "wl-copy", "cliphist", "grim", "wf-recorder", "pactl", "pw-play", "wpctl",
+HAS = {"systemctl", "getent", "systemd-inhibit", "wl-paste", "wl-copy", "cliphist", "grim", "wf-recorder", "hyprsunset", "pactl", "pw-play", "wpctl",
        "brightnessctl", "ddcutil", "lspci", "hyprctl", "hyprshutdown", "hyprlock", "python3"}
 
 

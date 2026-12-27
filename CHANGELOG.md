@@ -14,6 +14,8 @@ Changes of this copy (github.com/lacnka/dyno) to DynoShell 1.5.0.
 - Windows: DynoShell's lock screen, after the one of Windows, with a passcode of its own (Settings > Lock Screen).
 - Windows: DynoShell updates itself (Settings > Updates), and goes back by itself when a new version does not start.
 - The lock screen says when an update is ready, and installs it after you unlock if you want.
+- The parts and the buttons of the Control Centre can be moved, taken out and added, with names under the buttons if you want
+  (Settings > Control Centre). New buttons: Night Light, Mute, Lock and Settings.
 - Windows: `DynoShell.exe` is on the Releases page, for everyone, and follows `main` by itself. It has its own numbers, from 1.0: [every version](docs/RELEASES.md).
 
 ### Changed

@@ -3,6 +3,7 @@ import "../layout"
 import QtQuick.Shapes
 import "../theme/Oklch.js" as Oklch
 import "../animations/Spring.js" as Spring
+import "../data/ControlCentreLayout.js" as ControlCentreLayout
 
 // The picture at the top of the Settings pages that had none (R53). One
 // value, `t`, runs from 0 to 1 once when a setting changes (or on Play) and
@@ -12,7 +13,7 @@ import "../animations/Spring.js" as Spring
 //   popups         a popup hanging under the Island at its gap and width
 //   notifications  a banner coming out of the Island (or held back by quiet
 //                  hours), and the muted apps
-//   controlcentre  the Control Centre's tiles appearing, media card size
+//   controlcentre  the chosen parts of the Control Centre in their order
 //   lockscreen     a small lock screen with the clock and the password dots
 //   sound          a speaker sending waves at the volume
 //   system         a computer with the Island and its meters
@@ -79,7 +80,7 @@ Rectangle {
     }
 
     width: parent ? parent.width : 400
-    height: 150
+    height: root.mode === "controlcentre" ? 210 : 150
     radius: 18
     clip: true
 
@@ -342,11 +343,26 @@ Rectangle {
                 y: 10
             }
 
+            // The chosen parts in their order, as small pictures.
             Rectangle {
                 id: ccPanel
 
+                readonly property var parts: root.settings.controlCentreParts
+                readonly property var grid: root.settings.controlCentreQuickToggleGrid
+                // Every part as large as fits.
+                readonly property real unit: Math.min(1, (156 - (parts.length + 1) * 6) / parts.reduce((sum, part) => sum + size(part.id), 0))
+
+                function size(id) {
+                    switch (id) {
+                    case "media": return root.on ? 38 : 26
+                    case "levels": return 20
+                    case "connections": return 18
+                    default: return grid.rows * 18
+                    }
+                }
+
                 width: 240
-                height: 100
+                height: ccParts.height + 12
                 x: (parent.width - width) / 2
                 y: 38
                 radius: 16
@@ -355,44 +371,95 @@ Rectangle {
                 border.color: root.colors.outlineVariant
                 opacity: 0.3 + 0.7 * root.part(0, 0.4)
 
-                Grid {
-                    x: 10
-                    y: 10
-                    columns: 4
+                Column {
+                    id: ccParts
+
+                    x: 8
+                    y: 6
+                    width: parent.width - 16
                     spacing: 6
 
                     Repeater {
-                        model: root.on ? 4 : 8
+                        model: ccPanel.parts
 
-                        delegate: Rectangle {
+                        delegate: Item {
+                            id: ccPart
+
+                            required property var modelData
                             required property int index
-                            width: 50
-                            height: 36
-                            // Concentric with the panel (10 px in).
-                            radius: root.settings.rowRadius(ccPanel.radius, 10)
-                            color: index % 3 === 0 ? root.hues[(index / 3) % root.hues.length] : root.faint
-                            opacity: root.part(0.1 + index * 0.06, 0.4 + index * 0.06)
-                            scale: 0.85 + 0.15 * opacity
+
+                            width: ccParts.width
+                            height: ccPanel.size(modelData.id) * ccPanel.unit
+                            opacity: root.part(0.1 + index * 0.12, 0.5 + index * 0.12)
+
+                            // Music: the cover and two lines.
+                            Rectangle {
+                                anchors.fill: parent
+                                visible: ccPart.modelData.id === "media"
+                                radius: root.settings.rowRadius(ccPanel.radius, 8)
+                                color: root.faint
+
+                                Rectangle { x: 4; y: 4; width: height; height: parent.height - 8; radius: 5; gradient: heroFill }
+                                Rectangle { x: parent.height + 6; y: parent.height * 0.3 - 1; width: 100; height: 4; radius: 2; color: root.colors.text; opacity: 0.6 }
+                                Rectangle { x: parent.height + 6; y: parent.height * 0.62 - 1; width: 62; height: 4; radius: 2; color: root.colors.secondaryText; opacity: 0.6 }
+                            }
+
+                            // Volume and brightness: two sliders.
+                            Repeater {
+                                model: ccPart.modelData.id === "levels" ? [0.7, 0.45] : []
+
+                                delegate: Rectangle {
+                                    required property real modelData
+                                    required property int index
+
+                                    y: ccPart.height * (index === 0 ? 0.28 : 0.72) - height / 2
+                                    width: ccPart.width
+                                    height: 4
+                                    radius: 2
+                                    color: root.faint
+
+                                    Rectangle { width: parent.width * parent.modelData; height: 4; radius: 2; color: root.accent }
+                                }
+                            }
+
+                            // Wi-Fi and Bluetooth: two cards.
+                            Repeater {
+                                model: ccPart.modelData.id === "connections" ? 2 : 0
+
+                                delegate: Rectangle {
+                                    required property int index
+
+                                    x: index * (width + 6)
+                                    width: (ccPart.width - 6) / 2
+                                    height: ccPart.height
+                                    radius: Math.min(height / 2, 8)
+                                    color: root.faint
+
+                                    Rectangle { x: 4; anchors.verticalCenter: parent.verticalCenter; width: height; height: parent.height - 8; radius: height / 2; color: root.hues[parent.index + 1] }
+                                }
+                            }
+
+                            // The buttons.
+                            Repeater {
+                                model: ccPart.modelData.id === "buttons" ? root.settings.controlCentreQuickToggleItems : []
+
+                                delegate: Rectangle {
+                                    required property int index
+
+                                    readonly property var place: ControlCentreLayout.place(index, root.settings.controlCentreQuickToggleItems.length)
+                                    readonly property real cell: ccPart.width / ccPanel.grid.columns
+                                    readonly property real rowHeight: ccPart.height / ccPanel.grid.rows
+
+                                    x: (place.column + place.empty / 2) * cell + (cell - width) / 2
+                                    y: place.row * rowHeight + (rowHeight - height) / 2
+                                    width: height
+                                    height: rowHeight - 2
+                                    radius: height / 2
+                                    color: index % 3 === 0 ? root.hues[(index / 3) % root.hues.length] : root.faint
+                                }
+                            }
                         }
                     }
-                }
-
-                // The media card (larger when asked for).
-                Rectangle {
-                    x: 10
-                    y: root.on ? 52 : 94
-                    width: ccPanel.width - 20
-                    height: root.on ? 38 : 0
-                    visible: root.on
-                    // Concentric with the panel (10 px in).
-                    radius: root.settings.rowRadius(ccPanel.radius, 10)
-                    color: root.faint
-                    opacity: root.part(0.5, 1)
-
-                    // Art 6 px in from the media card.
-                    Rectangle { x: 6; y: 6; width: 26; height: 26; radius: root.settings.rowRadius(parent.radius, 6); gradient: heroFill }
-                    Rectangle { x: 40; y: 10; width: 110; height: 6; radius: 3; color: root.colors.text; opacity: 0.6 }
-                    Rectangle { x: 40; y: 22; width: 70; height: 5; radius: 2.5; color: root.colors.secondaryText; opacity: 0.6 }
                 }
             }
         }

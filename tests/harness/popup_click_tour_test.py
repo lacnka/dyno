@@ -25,7 +25,8 @@ PROJECT = HERE.parents[1]
 # The controls that may close their popup, by popup: what a person expects them to do.
 MAY_CLOSE = {
     "spotlight": {"close.svg"},        # the close button
-    "control-centre": {"lock.svg"},    # Lock: the island closes before the lock screen
+    "control-centre": {"lock.svg",      # Lock: the island closes before the lock screen
+                       "customiseButton"},  # opens Settings > Control Centre
     "dashboard": {"search.svg",        # opens Spotlight in its place
                   "settings.svg"},     # opens the Settings window, which the popup would keep the pointer from (R75)
 }

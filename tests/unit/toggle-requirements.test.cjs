@@ -28,12 +28,10 @@ check(() => assert.equal(m.note('screenshot', nothing), 'Needs grim and wl-copy 
 check(() => assert.equal(m.note('recording', everything), ''));
 
 // Every program named here must be one CapabilityManager detects, and every
-// toggle in IslandSettings must have an entry.
+// button of the Control Centre must have an entry.
 const capability = fs.readFileSync(path.join(__dirname, '../../components/services/CapabilityManager.qml'), 'utf8');
 const known = new Set([...capability.matchAll(/name:\s*"([^"]+)"/g)].map((x) => x[1]));
-const settings = fs.readFileSync(path.join(__dirname, '../../IslandSettings.qml'), 'utf8');
-const toggleIds = [...settings.matchAll(/controlCentreQuickToggleItems:\s*\[([\s\S]*?)\n    \]/g)][0][1]
-    .match(/id:\s*"([^"]+)"/g).map((x) => x.replace(/id:\s*"|"/g, ''));
+const toggleIds = plain(load('components/data/ControlCentreLayout.js').BUTTONS).map((x) => x.id);
 for (const id of toggleIds) {
     check(() => assert.ok(Object.hasOwn(load('components/data/ToggleRequirements.js').REQUIRED, id), `toggle ${id} has no entry`));
     for (const name of m.missingTools(id, nothing))

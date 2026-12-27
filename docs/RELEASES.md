@@ -5,7 +5,16 @@
 The numbers are those of the Windows version; it is made from [DynoShell by falaaaaaaafel](https://github.com/falaaaaaaafel/dynoshell) 1.5.0.
 **2.0** would be a big redesign, **1.1** brings something new, **1.1.1** only fixes bugs. Up to 1.1.1 the program itself still says 1.5.0.
 
-## 1.2 - 2026-12-27 (newest)
+## 1.3 - 2026-12-27 (newest)
+
+### New
+- **Make the Control Centre your own.** In **Settings > Control Centre** you choose which parts it shows and in which order: music, volume and
+  brightness, Wi-Fi and Bluetooth, buttons. Drag them, or use the arrows.
+- Choose its round buttons too, with four new ones: **Night Light**, **Mute**, **Lock** and **Settings**. More than six go in two rows.
+- **Names under the buttons**, if you want them.
+- A button beside the power button in the Control Centre opens that page.
+
+## 1.2 - 2026-12-27
 
 ### New
 - DynoShell updates itself. It looks for a new version once a day, fetches it, and then waits for you: **Settings > Updates > Update now**.

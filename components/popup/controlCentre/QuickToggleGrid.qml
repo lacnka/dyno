@@ -1,17 +1,19 @@
 
 import QtQuick
+import "../../data/ControlCentreLayout.js" as ControlCentreLayout
 
 Item {
     id: root
 
     signal recordingOptionsRequested()
+    signal lockRequested()
 
     required property var settings
     required property var manager
 
     readonly property var toggleItems: settings.controlCentreQuickToggleItems
 
-    implicitHeight: settings.controlCentreQuickToggleHeight
+    implicitHeight: settings.controlCentreButtonsHeight
 
     // =================================
     // STATE RESOLUTION
@@ -28,6 +30,10 @@ Item {
         case "recording": return manager.quickToggleRecordingActive
 
         case "darkmode": return settings.appearanceMode !== "light"
+
+        case "nightlight": return settings.nightLightEnabled
+
+        case "mute": return manager.volumeMuted
 
         default: return false
         }
@@ -82,56 +88,81 @@ Item {
         case "darkmode":
             settings.setAppearanceMode(settings.appearanceMode === "light" ? "dark" : "light")
             break
+
+        case "nightlight":
+            settings.toggleNightLight()
+            break
+
+        case "mute":
+            manager.toggleMute()
+            break
+
+        case "lock":
+            root.lockRequested()
+            break
+
+        case "settings":
+            manager.settingsRequested("")
+            break
         }
     }
 
     // =================================
-    // QUICK TOGGLE ROW
+    // THE BUTTONS
     // =================================
 
-    Row {
-        id: toggleRow
+    readonly property int spacing: settings.controlCentreQuickToggleSpacing
+    readonly property int columns: settings.controlCentreQuickToggleGrid.columns
+    readonly property real cellWidth: Math.max(0, (root.width - root.spacing * (root.columns - 1)) / root.columns)
 
-        anchors.fill: parent
+    Repeater {
+        model: root.toggleItems
 
-        spacing: root.settings.controlCentreQuickToggleSpacing
+        delegate: QuickToggleButton {
 
-        Repeater {
-            model: root.toggleItems
+            required property var modelData
+            required property int index
 
-            delegate: QuickToggleButton {
+            readonly property var place: ControlCentreLayout.place(index, root.toggleItems.length)
 
-                required property var modelData
+            objectName: "button-" + modelData.id
 
-                settings: root.settings
+            settings: root.settings
 
-                iconName: modelData.icon
+            iconName: modelData.icon
 
-                offIconName: modelData.offIcon || ""
+            offIconName: modelData.offIcon || ""
 
-                accessibleName: modelData.accessibleName
+            accessibleName: modelData.title
 
-                width: Math.max( 0, (root.width - toggleRow.spacing * (root.toggleItems.length - 1)) / root.toggleItems.length)
+            label: root.settings.controlCentreButtonNames ? modelData.label : ""
 
-                height: toggleRow.height
+            // A shorter last row is centred.
+            x: (place.column + place.empty / 2) * (root.cellWidth + root.spacing)
+            y: place.row * (root.settings.controlCentreQuickToggleRowHeight + root.spacing)
 
-                active: root.isActive(modelData.id)
+            width: root.cellWidth
 
-                countdown: modelData.id === "recording" ? root.manager.quickToggleRecordingCountdown : 0
+            height: root.settings.controlCentreQuickToggleRowHeight
 
-                busy: root.isBusy(modelData.id)
+            active: root.isActive(modelData.id)
 
-                // Re-evaluated when program detection finishes.
-                note: root.manager.toggleNote(modelData.id)
+            countdown: modelData.id === "recording" ? root.manager.quickToggleRecordingCountdown : 0
 
-                enabled: root.enabled && note === ""
+            busy: root.isBusy(modelData.id)
 
-                onActivated: root.activate(modelData.id)
+            // Re-evaluated when program detection finishes. Without sound there is nothing to mute.
+            note: modelData.id === "mute" && !root.manager.volumeAvailable
+                ? "The volume cannot be read"
+                : root.manager.toggleNote(modelData.id)
 
-                onContextRequested: {
-                    if (modelData.id === "recording")
-                        root.recordingOptionsRequested()
-                }
+            enabled: root.enabled && note === ""
+
+            onActivated: root.activate(modelData.id)
+
+            onContextRequested: {
+                if (modelData.id === "recording")
+                    root.recordingOptionsRequested()
             }
         }
     }

@@ -11,6 +11,7 @@ import "components/theme"
 import "components/theme/Glass.js" as Glass
 import "components/data/OsLogoCatalog.js" as OsLogoCatalog
 import "components/data/ClockFormat.js" as ClockFormat
+import "components/data/ControlCentreLayout.js" as ControlCentreLayout
 import "components/data/TimeDate.js" as TimeDate
 import "components/theme/PaletteCatalog.js" as PaletteCatalog
 
@@ -63,6 +64,13 @@ QtObject {
 
     function setAppearanceMode(mode) {
         root.preferences.appearanceMode = mode
+    }
+
+    // Settings > Display > Night light; also a button of the Control Centre.
+    readonly property bool nightLightEnabled: root.preferences.nightLightEnabled
+
+    function toggleNightLight() {
+        root.preferences.nightLightEnabled = !root.preferences.nightLightEnabled
     }
 
     // =================================
@@ -581,8 +589,10 @@ QtObject {
 
     property int settingsPageInset: 16
 
+    // A name with a folder is an icon from there: "control-centre/lock".
     function settingsIconSource(name) {
-        return iconUrl("settings/" + String(name))
+        const icon = String(name)
+        return iconUrl(icon.indexOf("/") < 0 ? "settings/" + icon : icon)
     }
 
     // Idle transient states (level HUD and mini media display).
@@ -1110,17 +1120,14 @@ QtObject {
     property int controlCentreCardSpacing: 10
     property int controlCentreSectionSpacing: 14
 
-    // Collapsed Control Centre:
-    // Header + Media Player + Connectivity.
+    // Collapsed Control Centre: the header and the chosen parts.
     // Excludes optional Power Actions and Details.
 
     readonly property int controlCentreHeight:
         controlCentrePadding * 2
         + controlCentreHeaderHeight
-        + controlCentreSectionSpacing * 3
-        + controlCentreMediaHeight
-        + controlCentreLevelsHeight
-        + controlCentreConnectivityHeight
+        + controlCentreParts.reduce((sum, part) =>
+            sum + controlCentreSectionSpacing + controlCentrePartHeight(part.id), 0)
 
     // =================================
     // CONTROL CENTRE — ICONS
@@ -1255,43 +1262,27 @@ QtObject {
     property int controlCentreQuickToggleIconSize: 30
 
 
-    // Accessible names are not rendered as labels.
-    // They remain available to accessibility tools.
+    // What the Control Centre shows, in order (Settings > Control Centre).
+    readonly property var controlCentreParts: ControlCentreLayout.parts(root.preferences.controlCentreParts)
+    readonly property var controlCentreQuickToggleItems: ControlCentreLayout.buttons(root.preferences.controlCentreButtons)
+    property bool controlCentreButtonNames: root.preferences.controlCentreButtonNames
 
-    readonly property var controlCentreQuickToggleItems: [
-        {
-            id: "dnd",
-            icon: "dnd",
-            offIcon: "dnd-off",
-            accessibleName: "Do Not Disturb"
-        },
-        {
-            id: "caffeine",
-            icon: "caffeine",
-            offIcon: "caffeine-off",
-            accessibleName: "Caffeine"
-        },
-        {
-            id: "screenshot",
-            icon: "screenshot",
-            accessibleName: "Screenshot"
-        },
-        {
-            id: "recording",
-            icon: "screen-recording",
-            accessibleName: "Screen Recording"
-        },
-        {
-            id: "localsend",
-            icon: "network",
-            accessibleName: "LocalSend"
-        },
-        {
-            id: "darkmode",
-            icon: "darkmode",
-            accessibleName: "Dark Mode"
+    readonly property var controlCentreQuickToggleGrid: ControlCentreLayout.grid(controlCentreQuickToggleItems.length)
+    // The words under a button, with the space above them.
+    readonly property int controlCentreQuickToggleNameHeight: controlCentreButtonNames ? 20 : 0
+    readonly property int controlCentreQuickToggleRowHeight: controlCentreQuickToggleHeight + (controlCentreButtonNames ? 8 : 0)
+    readonly property int controlCentreButtonsHeight:
+        controlCentreQuickToggleGrid.rows * (controlCentreQuickToggleRowHeight + controlCentreQuickToggleSpacing)
+        - controlCentreQuickToggleSpacing
+
+    function controlCentrePartHeight(id) {
+        switch (id) {
+        case "media": return controlCentreMediaHeight
+        case "levels": return controlCentreLevelsHeight
+        case "connections": return controlCentreConnectivityHeight
+        default: return controlCentreButtonsHeight
         }
-    ]
+    }
 
     // Compact card (thumbnail) or large card (blurred artwork background).
     property bool controlCentreMediaLarge: root.preferences.controlCentreMediaLarge

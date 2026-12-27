@@ -115,6 +115,10 @@ var SCHEMA = [
     { k: "dndScheduleEnd", t: "string", d: "07:00", pattern: HHMM },
     { k: "caffeineAutoStopMinutes", t: "int", d: 0, min: 0, max: 1440 },
     { k: "controlCentreMediaLarge", t: "bool", d: false },
+    // ControlCentreLayout.js reads these two.
+    { k: "controlCentreParts", t: "string", d: "media,levels,connections,buttons", pattern: "^[a-z,]{0,256}$" },
+    { k: "controlCentreButtons", t: "string", d: "dnd,caffeine,screenshot,recording,localsend,darkmode", pattern: "^[a-z,]{0,256}$" },
+    { k: "controlCentreButtonNames", t: "bool", d: false },
     { k: "notificationSuppressDaemonBanners", t: "bool", d: true },
     { k: "notificationMutedApps", t: "string", d: "[]", maxLength: 4096 },
 

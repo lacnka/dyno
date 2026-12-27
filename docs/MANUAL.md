@@ -626,9 +626,10 @@ menu.
 
 #### What you see
 
-From top to bottom:
+From top to bottom (the parts below the header can be moved or taken out, see
+[Settings > Control Centre](#settings--control-centre)):
 
-1. **Header:** the title **Control Centre** and a round **power button** on the right.
+1. **Header:** the title **Control Centre**, a round button that opens **Settings > Control Centre**, and a round **power button**.
 2. **Power row** (hidden until you click the power button): four round buttons:
    - **Shut down** (red),
    - **Restart** (orange),
@@ -655,7 +656,7 @@ From top to bottom:
    - **Not connected**.
    
    Click a card to open its details below it (see the next sections). The other card dims.
-6. **Quick buttons**: a row of six icon tiles:
+6. **Quick buttons**: a row of icon tiles. These six are there at first:
 
    | Tile | What it does | Needs |
    |---|---|---|
@@ -666,7 +667,16 @@ From top to bottom:
    | **LocalSend** | Opens the LocalSend app. | `localsend` |
    | **Dark Mode** | Switches between dark and light. Highlighted while dark. | nothing |
 
-   Do Not Disturb and Caffeine show a crossed-out icon while off. A tile whose program is missing is dimmed and does
+   Four more can be added in **Settings > Control Centre > Buttons**:
+
+   | Tile | What it does | Needs |
+   |---|---|---|
+   | **Night Light** | Turns the night light on and off, with the warmth and hours of **Settings > Display**. Highlighted while on. | `hyprsunset` |
+   | **Mute** | Turns the sound off and on. Highlighted while muted. | `wpctl` |
+   | **Lock** | Locks the screen at once. | nothing |
+   | **Settings** | Opens the Settings window. | nothing |
+
+   With more than six there are two rows. Do Not Disturb and Caffeine show a crossed-out icon while off. A tile whose program is missing is dimmed and does
    nothing.
 
 #### How to change the volume or brightness
@@ -3287,7 +3297,8 @@ This page shows no error messages. If an option seems to do nothing:
 
 ### Settings > Control Centre
 
-This page sets three things about the Control Centre: the media card, how long Caffeine stays on, and the clipboard history. Open it from **DynoShell > Control Centre** in the sidebar. This page has no tabs. It starts with a preview of the Control Centre.
+This page sets what the Control Centre shows and in which order, its buttons, the media card, how long Caffeine stays on, and the clipboard history. Open it from **DynoShell > Control Centre** in the sidebar. This page has no tabs. It starts with a preview of the Control Centre as you set it.
+The button beside the power button in the Control Centre opens it too.
 
 ![The Control Centre page in dark mode](images/manual-settings-controlcentre-dark.png)
 
@@ -3295,6 +3306,12 @@ This page sets three things about the Control Centre: the media card, how long C
 
 | Option | What it does | Default |
 |---|---|---|
+| **What it shows** | | |
+| The list of parts | **Music**, **Volume and brightness**, **Wi-Fi and Bluetooth** and **Buttons**, from top to bottom. Drag a row by its grip, or use the arrows. The bin takes it out; **Add ...** below the list brings it back at the end. The last part stays. | All four |
+| **Buttons** | | |
+| The list of buttons | The round buttons, from left to right, changed in the same way. **Night Light**, **Mute**, **Lock** and **Settings** can be added. | The six described [here](#control-centre) |
+| Names under the buttons | Writes what each button does below its icon. | Off |
+| Back to the usual parts and buttons (button) | Puts both lists back. Only there when something was changed. | |
 | **Media** | | |
 | Large media card | Shows the track artwork as a blurred, darkened background on the media card. | Off |
 | **Stay awake** | | |
@@ -3303,6 +3320,12 @@ This page sets three things about the Control Centre: the media card, how long C
 | Record clipboard history | Keeps what you copy (text and images) in the Input popup. Password-manager copies are skipped. Turn off to stop recording; existing history stays until you clear it. | On |
 
 #### How to
+
+**Change what the Control Centre shows**
+
+1. Open the Control Centre and click the round button beside the power button.
+2. Under **What it shows**, drag the parts into your order. Take out what you do not use with the bin.
+3. Under **Buttons**, do the same for the round buttons, and add others with **Add ...**.
 
 **Use the large media card**
 

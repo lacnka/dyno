@@ -87,9 +87,46 @@ Item {
         settings.controlCentreHeight
         + powerActionsTargetHeight
         + powerActionsTargetSpacing
-        + settings.controlCentreSectionSpacing
-        + settings.controlCentreQuickToggleHeight
         + (expandedSection !== "" ? settings.controlCentreConnectivityDetailsHeight + settings.controlCentreSectionSpacing : 0)
+        + dialogRoom
+
+    // A Control Centre with little in it grows while a box is open over it.
+    readonly property real dialogRoom:
+        powerActionDialogOpen || recordingOptionsOpen
+        ? Math.max(0, 230 - settings.controlCentreHeight - powerActionsTargetHeight - powerActionsTargetSpacing)
+        : 0
+
+    // =================================
+    // THE CHOSEN PARTS
+    // =================================
+
+    function shows(part) {
+        return settings.controlCentreParts.some(entry => entry.id === part)
+    }
+
+    // Where a part starts: below those before it, and below the open list of
+    // networks when that belongs to one of them.
+    function partY(part) {
+        let y = powerActionsRow.y + powerActionsRow.height + settings.controlCentreSectionSpacing * powerActionsProgress
+
+        for (const entry of settings.controlCentreParts) {
+            if (entry.id === part)
+                break
+
+            y += settings.controlCentrePartHeight(entry.id) + settings.controlCentreSectionSpacing
+            if (entry.id === "connections")
+                y += connectivityDetailsReveal.height + settings.controlCentreSectionSpacing * connectivityDetailsProgress
+        }
+
+        return y
+    }
+
+    readonly property bool connectionsShown: root.shows("connections")
+
+    onConnectionsShownChanged: {
+        if (!connectionsShown)
+            expandedSection = ""
+    }
 
     // =================================
     // SYSTEM ACTION REQUEST
@@ -105,16 +142,8 @@ Item {
             return
         }
 
-        // Lock executes immediately. If it cannot start, the dialog opens
-        // with the reason (otherwise the button would seem to do nothing).
         if (action === "lock") {
-            if (root.manager.runSystemAction("lock"))
-                return
-
-            root.pendingSystemAction = "lock"
-            root.powerActionDialogError = root.manager.systemActionError || "Unable to lock the screen."
-            root.powerActionDialogClosing = false
-            root.powerActionDialogOpen = true
+            root.lockNow()
             return
         }
 
@@ -124,6 +153,18 @@ Item {
 
         root.powerActionDialogError = ""
 
+        root.powerActionDialogClosing = false
+        root.powerActionDialogOpen = true
+    }
+
+    // Lock executes immediately. If it cannot start, the dialog opens
+    // with the reason (otherwise the button would seem to do nothing).
+    function lockNow() {
+        if (!root.active || root.modalDialogOpen || root.manager.runSystemAction("lock"))
+            return
+
+        root.pendingSystemAction = "lock"
+        root.powerActionDialogError = root.manager.systemActionError || "Unable to lock the screen."
         root.powerActionDialogClosing = false
         root.powerActionDialogOpen = true
     }
@@ -235,8 +276,7 @@ Item {
         + connectivityDetailsReveal.height
         + settings.controlCentreSectionSpacing
             * connectivityDetailsProgress
-        + settings.controlCentreSectionSpacing
-        + settings.controlCentreQuickToggleHeight
+        + dialogRoom
 
     // =================================
     // CONTROL CENTRE MOTION
@@ -287,9 +327,49 @@ Item {
         }
 
         Item {
-            width: Math.max(0, header.width - title.implicitWidth - powerButton.width - header.spacing * 2)
+            width: Math.max(0, header.width - title.implicitWidth - customiseButton.width - powerButton.width - header.spacing * 3)
 
             height: 1
+        }
+
+        // Settings > Control Centre: what is in here and in which order.
+        Rectangle {
+            id: customiseButton
+            objectName: "customiseButton"
+
+            width: root.settings.controlCentrePowerButtonSize
+            height: width
+            radius: width / 2
+
+            color: customiseHover.hovered
+                ? root.settings.islandColors.controlCentre.card
+                : root.settings.islandColors.controlCentre.elevated
+
+            Accessible.role: Accessible.Button
+            Accessible.name: "Customise the Control Centre"
+
+            ControlCentreColorBehavior on color { settings: root.settings }
+
+            AdaptiveIcon {
+                anchors.centerIn: parent
+
+                width: root.settings.controlCentreIconSize
+                height: width
+
+                settings: root.settings
+                source: root.settings.settingsIconSource("compose")
+                tintColor: root.settings.islandColors.controlCentre.text
+            }
+
+            HoverHandler {
+                id: customiseHover
+
+                cursorShape: Qt.PointingHandCursor
+            }
+
+            TapHandler {
+                onTapped: root.manager.settingsRequested("controlcentre")
+            }
         }
 
         Rectangle {
@@ -487,14 +567,11 @@ Item {
         id: mediaPlayerCard
 
         enabled: !root.modalDialogOpen
+        visible: root.shows("media")
 
         x: root.settings.controlCentrePadding
 
-        y:
-            powerActionsRow.y
-            + powerActionsRow.height
-            + root.settings.controlCentreSectionSpacing
-                * root.powerActionsProgress
+        y: root.partY("media")
 
         width: root.width
             - root.settings.controlCentrePadding * 2
@@ -518,12 +595,11 @@ Item {
         id: levelSliders
 
         enabled: !root.modalDialogOpen
+        visible: root.shows("levels")
 
         x: root.settings.controlCentrePadding
 
-        y: mediaPlayerCard.y
-            + mediaPlayerCard.height
-            + root.settings.controlCentreSectionSpacing
+        y: root.partY("levels")
 
         width: root.width
             - root.settings.controlCentrePadding * 2
@@ -545,13 +621,11 @@ Item {
 
         enabled: !root.modalDialogOpen
 
-        visible: true
+        visible: root.connectionsShown
 
         x: root.settings.controlCentrePadding
 
-        y: levelSliders.y
-            + levelSliders.height
-            + root.settings.controlCentreSectionSpacing
+        y: root.partY("connections")
 
         width: root.width
             - root.settings.controlCentrePadding * 2
@@ -744,17 +818,11 @@ Item {
 
             width: root.width - root.settings.controlCentrePadding * 2
 
-            height: root.settings.controlCentreQuickToggleHeight
+            height: root.settings.controlCentreButtonsHeight
 
-            // Always positioned below Connectivity.
-            // When details are open, the grid moves below them.
+            visible: root.shows("buttons")
 
-            y: connectivityRow.y
-                + connectivityRow.height
-                + root.settings.controlCentreSectionSpacing
-                + connectivityDetailsReveal.height
-                + root.settings.controlCentreSectionSpacing
-                    * root.connectivityDetailsProgress
+            y: root.partY("buttons")
 
             settings: root.settings
 
@@ -764,6 +832,8 @@ Item {
                 root.recordingOptionsClosing = false
                 root.recordingOptionsOpen = true
             }
+
+            onLockRequested: root.lockNow()
 
             enabled: root.active && !root.modalDialogOpen
 

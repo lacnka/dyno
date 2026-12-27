@@ -109,6 +109,10 @@ Item {
         field.inputItem.text = "correct horse"
         field.submit()
     }
+    property var prefs: null
+    property real usualHeight: 0
+    function placeOf(button) { return findNamed("button-" + button, centre).mapToItem(centre, 0, 0).y }
+
     // How far down something reaches, in the window.
     function bottomOf(item) { return item.mapToItem(null, 0, item.height).y }
 
@@ -289,6 +293,56 @@ Item {
             check("opened again it starts without the picker and the searches", !inputPopup.layoutPickerOpen && inputPopup.layoutSearch === "" && inputPopup.emojiSearch === "",
                   inputPopup.layoutPickerOpen + inputPopup.layoutSearch + inputPopup.emojiSearch)
             ipc("island").close()
+
+            // ---- the Control Centre with other parts and buttons
+            prefs = centre.settings.preferences
+            ipc("island").toggle("control-centre") } },
+        { wait: 1200, run: () => {
+            usualHeight = island.targetSurfaceHeight
+            check("six buttons in a row, as before", ["dnd", "darkmode"].every(b => findNamed("button-" + b, centre) !== null) && findNamed("button-lock", centre) === null
+                  && placeOf("dnd") === placeOf("darkmode"), placeOf("dnd") + " " + placeOf("darkmode"))
+            prefs.controlCentreParts = "buttons,connections"
+            prefs.controlCentreButtons = "lock,settings,nightlight,dnd,caffeine,mute,darkmode" } },
+        { wait: 900, run: () => {
+            const wifi = findWith(o => o.radioEnabled !== undefined && o.title === "Wi-Fi", centre)
+            const first = findNamed("button-lock", centre), last = findNamed("button-darkmode", centre)
+            check("two parts: the buttons come first, and it is lower", placeOf("lock") < wifi.mapToItem(centre, 0, 0).y && island.targetSurfaceHeight < usualHeight - 100,
+                  placeOf("lock") + " " + wifi.mapToItem(centre, 0, 0).y + " " + island.targetSurfaceHeight + " " + usualHeight)
+            check("seven buttons: four and three, the three centred", placeOf("dnd") === placeOf("lock") && placeOf("caffeine") > placeOf("lock") && findNamed("button-caffeine", centre).x > first.x
+                  && Math.abs(findNamed("button-mute", centre).x + first.width / 2 - centre.width / 2 + 16) < 1.5, findNamed("button-mute", centre).x)
+            check("nothing sticks out below", last.mapToItem(centre, 0, last.height).y <= wifi.mapToItem(centre, 0, 0).y && wifi.mapToItem(centre, 0, wifi.height).y <= centre.height - 15,
+                  wifi.mapToItem(centre, 0, wifi.height).y + " " + centre.height)
+            check("Night Light without its program cannot be used", !findNamed("button-nightlight", centre).enabled, findNamed("button-nightlight", centre).note)
+            centre.settings.toggleNightLight()
+            check("turned on, the button is lit", prefs.nightLightEnabled && findNamed("button-nightlight", centre).active, prefs.nightLightEnabled)
+            centre.settings.toggleNightLight()
+            clickItem(findNamed("button-darkmode", centre)) } },
+        { wait: 300, run: () => {
+            check("a button in the second row takes a click", prefs.appearanceMode === "light", prefs.appearanceMode)
+            clickItem(findNamed("button-darkmode", centre))
+            clickItem(findWith(o => o.radioEnabled !== undefined && o.title === "Wi-Fi", centre)) } },
+        { wait: 900, run: () => {
+            check("and again", prefs.appearanceMode === "dark", prefs.appearanceMode)
+            check("the list of networks opens below its card", centre.expandedSection === "wifi" && Math.abs(centre.targetHeight - centre.height) < 1 && centre.height > 500, island.targetSurfaceHeight + " " + centre.height)
+            prefs.controlCentreParts = "buttons" } },
+        { wait: 900, run: () => {
+            check("without that part the list is closed", centre.expandedSection === "" && centre.height < 270, centre.expandedSection + centre.height)
+            prefs.controlCentreButtons = "lock"
+            clickItem(findNamed("customiseButton", centre)) } },
+        { wait: 900, run: () => {
+            const window = has("openPage", "currentPage")
+            check("the button in the header opens Settings > Control Centre", shell.activePopup === "" && shell.settingsWindowOpen && window.currentPage === "controlcentre", shell.activePopup + window.currentPage)
+            const add = findNamed("add-media")
+            add.clicked()
+            findNamed("add-mute").clicked()
+            check("Add puts one more at the end", prefs.controlCentreParts === "buttons,media" && prefs.controlCentreButtons === "lock,mute", prefs.controlCentreParts + " " + prefs.controlCentreButtons)
+            findNamed("partList").moveRequested("media", 0)
+            findNamed("buttonList").removeRequested("lock")
+            check("a row can be moved, and taken out", prefs.controlCentreParts === "media,buttons" && prefs.controlCentreButtons === "mute", prefs.controlCentreParts + " " + prefs.controlCentreButtons)
+            findNamed("usualLayout").clicked()
+            check("back to the usual ones", prefs.controlCentreParts === "media,levels,connections,buttons" && prefs.controlCentreButtons === "dnd,caffeine,screenshot,recording,localsend,darkmode",
+                  prefs.controlCentreParts + " " + prefs.controlCentreButtons)
+            shell.settingsWindowOpen = false
 
             // ---- a low screen: 1366 x 768 at 125 %
             check("enough room: popups have their full size", island.calendarPopup.fit === 1 && island.controlCentrePopup.fit === 1, island.calendarPopup.fit)

@@ -19,6 +19,9 @@ QtObject {
     // Optional: CapabilityManager. Without it every toggle counts as usable.
     property var capabilityService: null
 
+    // The Settings window at a page ("" where it was).
+    signal settingsRequested(string page)
+
     // Programs a quick toggle needs (ToggleRequirements.js); a toggle whose
     // program is missing is dimmed and inert.
     function toggleNote(toggleId) {
