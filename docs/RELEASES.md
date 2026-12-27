@@ -2,7 +2,13 @@
 
 All of them are DynoShell 1.5.0. **[Download the newest](https://github.com/lacnka/dyno/releases/latest/download/DynoShell.exe)**
 
-## Build 5 - 2026-12-27 (newest)
+## Build 6 - 2026-12-27 (newest)
+
+### New
+- Only the Island stays on the screen while it rests. The pills beside it (windows, music, the bell and the others) come when you point at it
+  and go 2.5 seconds after you leave. To keep them always, turn off **Settings > Island & Popups > Around the Island > Only the Island at rest**.
+
+## Build 5 - 2026-12-27
 
 ### Fixed
 - The Island stood still after Windows was locked and opened again.

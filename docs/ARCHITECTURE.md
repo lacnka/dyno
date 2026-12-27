@@ -381,6 +381,9 @@ are there (`wanted`: there is something to show; `shownNow`: and the island is c
 lock screen covers follow from these two lists. A new pill needs an entry there and its own input `Region` in
 `shell.qml`.
 
+With `sidePillsTuckAway` (Settings > Island, on in the Windows version) they are `tucked` while the island rests: `Island.pillsOut`
+turns true with the pointer, the open island or one of their menus (`pillsHeld`) and false `pillsLingerMs` after that ended.
+
 ## Waveform pill (R50)
 
 `components/media/WaveformPill.qml` sits one gap right of the resting island (`Island.qml`), the notification pill

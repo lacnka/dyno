@@ -12,6 +12,7 @@ Changes of this copy (github.com/lacnka/dyno) to DynoShell 1.5.0.
 - `qs ipc call media play`, `next` and `previous`. The media keys use it, so `playerctl` is not needed.
 - With a `hyprland.conf`, `./dyno` binds the four main shortcuts, on keys that are free.
 - Windows: DynoShell's lock screen, after the one of Windows, with a passcode of its own (Settings > Lock Screen).
+- **Only the Island at rest** (Settings > Island & Popups): the pills beside it come with the pointer and go again. On in the Windows version.
 - Windows: `DynoShell.exe` is on the Releases page, for everyone, and follows `main` by itself.
 
 ### Changed

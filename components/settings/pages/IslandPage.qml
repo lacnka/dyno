@@ -243,6 +243,19 @@ Column {
         SettingsToggle {
             settings: root.settings
 
+            title: "Only the Island at rest"
+            icon: "island"
+            description: "The pills beside it come when you point at the Island and go a moment after you leave. A ringing alarm always shows."
+
+            value: root.preferences.sidePillsTuckAway
+
+            onValueEdited: value =>
+                root.preferences.sidePillsTuckAway = value
+        }
+
+        SettingsToggle {
+            settings: root.settings
+
             title: "System tray"
             icon: "apps"
             description: "Icons of background apps in a pill left of the Island."

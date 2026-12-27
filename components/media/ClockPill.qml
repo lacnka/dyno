@@ -25,7 +25,7 @@ SidePill {
     pointerShape: Qt.PointingHandCursor
 
     // What rings can be stopped with the Island open as well (R75).
-    shownNow: root.ringing || (root.counting && root.systemTrayReady && !root.moduleOpen)
+    shownNow: root.ringing || (root.counting && root.systemTrayReady && !root.moduleOpen && !root.tucked)
 
     // What it shows: "ring", "timer", "stopwatch", "snooze" or "".
     readonly property string mode: root.ringing ? "ring"

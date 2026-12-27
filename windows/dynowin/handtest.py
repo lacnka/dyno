@@ -56,6 +56,21 @@ def steps(runner):
     user32.SetCursorPos(int(beside[0]), int(beside[1]))
     yield 300
     check("a click beside the Island goes to the app below", under(*beside) != own, hex(under(*beside)))
+    # Only the Island at rest: the pills beside it come with the pointer and go again.
+    wide = lambda: sum(panel.takes(x, 26) for x in range(0, g.width(), 2)) * 2
+    rest = [wide()]
+    for by in (0, 3, 6):
+        user32.SetCursorPos(int((g.x() + g.width() // 2) * ratio) + by, int(island[1]))
+        yield 400
+    rest.append(wide())
+    runner.picture("pills")
+    user32.SetCursorPos(int(beside[0]), int(beside[1]))
+    yield 1200
+    rest.append(wide())
+    yield 3000
+    rest.append(wide())
+    runner.picture("rest")
+    check("the pills beside the Island come with the pointer and go again", rest[1] > rest[0] + 30 and rest[2] > rest[0] + 30 and rest[3] == rest[0], rest)
     yield from click(*island)
     yield 1200
     check("a click on the Island opens it", under(*island) == own and (popup() != "" or panel.takes(g.width() // 2, 90)), f"popup {popup()!r}")

@@ -591,6 +591,7 @@ QtObject {
     property bool waveformPillEnabled: root.preferences.waveformPillEnabled
 
     // Parts around the Island that can be turned off (Settings > Island).
+    property bool sidePillsTuckAway: root.preferences.sidePillsTuckAway
     property bool workspacePillEnabled: root.preferences.workspacePillEnabled
     property bool workspaceBadgeEnabled: root.preferences.workspaceBadgeEnabled
     property bool windowPillEnabled: root.preferences.windowPillEnabled

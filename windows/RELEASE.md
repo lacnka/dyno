@@ -4,6 +4,10 @@
 - To update, choose **Quit** from its icon near the clock and replace the file. Your settings stay.
 - Shortcuts and what differs from Linux: [the guide](https://github.com/lacnka/dyno/blob/main/windows/README.md).
 
+### New in build 6
+- **Only the Island at rest.** The pills beside it come when you point at it and go a moment after you leave. To keep them always, turn it off in
+  **Settings > Island & Popups > Around the Island**.
+
 ### Fixed in build 5
 - The Island stood still after Windows was locked and opened again.
 

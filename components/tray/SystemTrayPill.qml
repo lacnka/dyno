@@ -26,7 +26,7 @@ SidePill {
     wanted: itemCount > 0 && settings.systemTrayEnabled
 
     // Without icons there is nothing to fade.
-    visible: wanted
+    visible: wanted && (!tucked || opacity > 0.001)
 
     // R59: concentric ends. An icon's air to the pill's end equals its air
     // above and below ((height - icon) / 2, 7 px for a 16 px icon in a 30 px

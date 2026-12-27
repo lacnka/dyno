@@ -622,17 +622,44 @@ Item {
     readonly property var leftPills: [windowPill, workspacePill, systemTrayPill]
     readonly property var rightPills: [clockPill, waveformPill, notificationCentrePill]
 
+    // Only the island while it rests (Settings > Island): the pills come with
+    // the pointer and go a moment after it has left. A menu of theirs, the open
+    // island and the pointer on one of them keep them.
+    property bool pillMenuOpen: false
+    property int pillsLingerMs: 2500
+
+    readonly property bool pillsHeld: idleHovered || moduleOpen || trayMenu.open || pillMenuOpen
+        || leftPills.concat(rightPills).some(pill => pill.pointerHovered)
+    property bool pillsOut: false
+    readonly property bool pillsTucked: settings.sidePillsTuckAway && !pillsOut
+
+    onPillsHeldChanged: {
+        if (pillsHeld) {
+            pillsLinger.stop()
+            pillsOut = true
+        } else {
+            pillsLinger.restart()
+        }
+    }
+
+    Timer {
+        id: pillsLinger
+
+        interval: root.pillsLingerMs
+        onTriggered: root.pillsOut = false
+    }
+
     readonly property var nearestLeft: root.leftPills.find(pill => pill.enabled) ?? null
     readonly property var nearestRight: root.rightPills.find(pill => pill.enabled) ?? null
 
     function leftPillX(pill) {
-        const inner = root.leftPills.slice(0, root.leftPills.indexOf(pill)).reverse().find(other => other.enabled)
+        const inner = root.leftPills.slice(0, root.leftPills.indexOf(pill)).reverse().find(other => other.placed)
 
         return (inner ? inner.x : root.pillsLeftEnd) - root.settings.systemTrayGap - pill.width
     }
 
     function rightPillX(pill) {
-        const inner = root.rightPills.slice(0, root.rightPills.indexOf(pill)).reverse().find(other => other.enabled)
+        const inner = root.rightPills.slice(0, root.rightPills.indexOf(pill)).reverse().find(other => other.placed)
 
         return (inner ? inner.x + inner.width : root.pillsRightStart) + root.settings.notificationCentreGap
     }
@@ -691,6 +718,9 @@ Item {
     WorkspacePill {
         id: workspacePill
 
+        tucked: root.pillsTucked
+        inward: 1
+
         settings: root.settings
         moduleOpen: root.moduleOpen
         systemTrayReady: root.systemTrayReady
@@ -710,6 +740,9 @@ Item {
 
     WindowPill {
         id: windowPill
+
+        tucked: root.pillsTucked
+        inward: 1
 
         settings: root.settings
         moduleOpen: root.moduleOpen
@@ -741,6 +774,9 @@ Item {
 
     SystemTrayPill {
         id: systemTrayPill
+
+        tucked: root.pillsTucked
+        inward: 1
 
         settings: root.settings
 
@@ -781,6 +817,9 @@ Item {
     ClockPill {
         id: clockPill
 
+        tucked: root.pillsTucked
+        inward: -1
+
         settings: root.settings
         moduleOpen: root.moduleOpen
         systemTrayReady: root.systemTrayReady
@@ -794,6 +833,9 @@ Item {
 
     WaveformPill {
         id: waveformPill
+
+        tucked: root.pillsTucked
+        inward: -1
 
         settings: root.settings
         moduleOpen: root.moduleOpen
@@ -815,6 +857,9 @@ Item {
 
     NotificationCentrePill {
         id: notificationCentrePill
+
+        tucked: root.pillsTucked
+        inward: -1
 
         settings: root.settings
         manager: root.notificationManager

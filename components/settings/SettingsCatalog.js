@@ -274,6 +274,7 @@ var ENTRIES = [
     { page: "island", title: "Waveform pill", keywords: "music media bars equalizer audio pill right" },
     { page: "island", title: "System tray", keywords: "tray icons background apps status notifier pill" },
     { page: "island", title: "Workspace pill", keywords: "workspaces desktops dots switch pill left" },
+    { page: "island", title: "Only the Island at rest", keywords: "hide pills beside side around auto hide one pill rest clean minimal bell waveform tray" },
     { page: "island", title: "Window pill", keywords: "windows state floating layout minimised minimized hidden dock taskbar left" },
     { page: "island", title: "What the window pill shows", keywords: "window pill state layout gaming saver minimised" },
     { page: "island", title: "State of the window", keywords: "window pill floating tiled maximised fullscreen" },

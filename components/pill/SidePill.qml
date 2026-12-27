@@ -15,8 +15,17 @@ Item {
     // It has something to show.
     property bool wanted: false
 
+    // Out of sight while the Island rests (Island.pillsTucked).
+    property bool tucked: false
+
     // The pills go while the Island is open.
-    property bool shownNow: pill.wanted && pill.systemTrayReady && !pill.moduleOpen
+    property bool shownNow: pill.wanted && pill.systemTrayReady && !pill.moduleOpen && !pill.tucked
+
+    // It keeps its place in the row while it fades out to be tucked away.
+    readonly property bool placed: pill.enabled || (pill.tucked && pill.wanted)
+
+    // Tucked away towards the island: 1 from its left side, -1 from its right.
+    property int inward: 0
 
     readonly property bool pointerHovered: hover.hovered
     property alias pointerShape: hover.cursorShape
@@ -28,7 +37,9 @@ Item {
     opacity: pill.shownNow ? 1 : 0
 
     // Kept while its fade-out runs.
-    visible: pill.wanted || opacity > 0.001
+    visible: (pill.wanted && !pill.tucked) || opacity > 0.001
+
+    transform: Translate { x: pill.tucked || pill.shownNow ? (1 - pill.opacity) * pill.inward * pill.height * 0.6 : 0 }
 
     ShellSurface {
         anchors.fill: parent

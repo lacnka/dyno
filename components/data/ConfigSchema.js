@@ -131,6 +131,7 @@ var SCHEMA = [
     // Saved profiles: one JSON object { name: values } (see ConfigStore.js).
     { k: "idleHudEnabled", t: "bool", d: true },
     { k: "idleMediaMiniEnabled", t: "bool", d: true },
+    { k: "sidePillsTuckAway", t: "bool", d: false },
     { k: "waveformPillEnabled", t: "bool", d: true },
     { k: "workspacePillEnabled", t: "bool", d: true },
     { k: "workspaceBadgeEnabled", t: "bool", d: true },

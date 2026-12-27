@@ -3194,6 +3194,7 @@ The small pills beside the resting Island and the signs inside it. Turn off what
 
 | Option | What it does | Default |
 |---|---|---|
+| Only the Island at rest | The pills beside the Island come when you point at it and go a moment after you leave. A ringing alarm always shows. | Off (on Windows: On) |
 | System tray | Icons of background apps in a pill left of the Island. | On |
 | Workspace pill | The workspaces as dots and the current number, left of the Island. Click a dot to switch. | On |
 | Window pill | How the active window stands, the layout and the minimised windows, left of the Island. | On |

@@ -165,12 +165,12 @@ PanelWindow {
         Region { item: island.waveformPillShown ? island.waveformPillItem : null }
 
         Region {
-            item: !island.moduleOpen && island.systemTrayReady && island.systemTrayHasItems
+            item: !island.moduleOpen && !island.pillsTucked && island.systemTrayReady && island.systemTrayHasItems
                 ? island.systemTrayInputRegion : null
         }
 
         Region {
-            item: !island.moduleOpen && island.systemTrayReady && island.notificationCentreHasNotifications
+            item: !island.moduleOpen && !island.pillsTucked && island.systemTrayReady && island.notificationCentreHasNotifications
                 ? island.notificationCentreInputRegion : null
         }
 
@@ -609,6 +609,7 @@ PanelWindow {
             property bool keyboardLayoutPerWindow: false
             property string keyboardIndicatorStyle: "both"
             property bool idleMediaMiniEnabled: true
+            property bool sidePillsTuckAway: false
             property bool waveformPillEnabled: true
             property bool workspacePillEnabled: true
             property bool workspaceBadgeEnabled: true
@@ -957,6 +958,7 @@ PanelWindow {
         id: island
 
         settings: appSettings
+        pillMenuOpen: windowMenu.open
         screenHeight: panel.screen ? panel.screen.height : 0
         systemInfoManager: systemInfoBackend
         idleTransient: idleTransientBackend

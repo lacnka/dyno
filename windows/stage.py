@@ -72,7 +72,9 @@ CHANGES = {
     "components/popup/SystemDashboardPopup.qml": [('" · Linux "', '" · "')],
     "components/settings/pages/AboutPage.qml": [("A modular Quickshell desktop shell for Hyprland, built around a centralized geometry, appearance and motion system.",
                                                 "DynoShell for Windows: the original interface, on a layer that talks to Windows instead of Hyprland.")],
+    "components/data/ConfigSchema.js": [('{ k: "sidePillsTuckAway", t: "bool", d: false }', '{ k: "sidePillsTuckAway", t: "bool", d: true }')],
     "shell.qml": [
+        ("property bool sidePillsTuckAway: false", "property bool sidePillsTuckAway: true"),
         ("    // Unlocking is the usual way back from sleep: catch up on alarms.\n", """    // Win+L, sleep, a closed lid: up while Windows is locked, so it is there when you are back.
     Connections {
         target: SecondLock
