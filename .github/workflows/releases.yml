@@ -1,0 +1,45 @@
+name: releases
+
+# The earlier versions on the Releases page. Each file in docs/releases is one of them: its name is the tag, its first line
+# has the run of the windows workflow that built the program, and the title. The newest version comes from windows.yml.
+on:
+  push:
+    branches: [main]
+    paths: ["docs/releases/**", ".github/workflows/releases.yml"]
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  earlier:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency: earlier-releases
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Publish
+        run: |
+          set -euo pipefail
+          for file in docs/releases/*.md; do
+            tag=$(basename "$file" .md)
+            run=$(sed -nE '1s/^<!-- run: ([0-9]+) \| .* -->$/\1/p' "$file")
+            title=$(sed -nE '1s/^<!-- run: [0-9]+ \| (.*) -->$/\1/p' "$file")
+            [ -n "$run" ] && [ -n "$title" ] || { echo "::error file=$file::The first line needs the run and the title"; exit 1; }
+            tail -n +2 "$file" > notes.md
+            # The program of a release never changes; only its notes and title may.
+            if gh release view "$tag" > /dev/null 2>&1; then
+              gh release edit "$tag" --title "$title" --notes-file notes.md
+              continue
+            fi
+            # Only what passed the checks on Windows, from main.
+            sha=$(gh api "repos/$GH_REPO/actions/runs/$run" -q 'select(.conclusion == "success" and .head_branch == "main" and .name == "windows") | .head_sha')
+            [ -n "$sha" ] || { echo "::error file=$file::Run $run is no passed build of main"; exit 1; }
+            rm -rf program; gh run download "$run" --name DynoShell --dir program
+            (cd program && sha256sum DynoShell.exe | tee DynoShell.exe.sha256)
+            gh release create "$tag" program/DynoShell.exe program/DynoShell.exe.sha256 --target "$sha" --title "$title" --notes-file notes.md --latest=false
+          done
