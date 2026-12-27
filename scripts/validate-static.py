@@ -346,7 +346,13 @@ for key in sorted(reserved_icons):
 BUDGET_BYTES = 24 * 1024 * 1024
 # Caches and local notes are not part of the source.
 SKIPPED_PARTS = {'.git', '__pycache__', '.afk', 'dist', 'build'}
-total_bytes = sum(p.stat().st_size for p in ROOT.rglob('*') if p.is_file() and not SKIPPED_PARTS.intersection(p.parts))
+# The two videos the README links to have a limit of their own.
+VIDEOS, VIDEO_BUDGET_BYTES = ROOT / 'docs' / 'videos', 32 * 1024 * 1024
+total_bytes = sum(p.stat().st_size for p in ROOT.rglob('*')
+                  if p.is_file() and not SKIPPED_PARTS.intersection(p.parts) and p.parent != VIDEOS)
+video_bytes = sum(p.stat().st_size for p in VIDEOS.glob('*'))
+if video_bytes > VIDEO_BUDGET_BYTES:
+    errors.append(f'docs/videos is {video_bytes / 1048576:.1f} MiB (budget {VIDEO_BUDGET_BYTES // 1048576} MiB)')
 if total_bytes > BUDGET_BYTES:
     errors.append(
         f'source tree is {total_bytes / 1048576:.1f} MiB (budget {BUDGET_BYTES // 1048576} MiB); '
