@@ -69,6 +69,14 @@ jobs:
           "exit code $($p.ExitCode), $([math]::Round((Get-Item dist/DynoShell.exe).Length / 1MB)) MB"
           if ($p.ExitCode -ne 0) { exit 1 }
 
+      - name: Update it by itself, and go back
+        if: success() || failure()
+        working-directory: windows
+        run: python test_update.py
+
+      - name: What the updater will read
+        run: python windows/manifest.py windows/dist/DynoShell.exe update.json
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -109,13 +117,21 @@ jobs:
             now=$(gh api "repos/$GH_REPO/git/ref/tags/windows" -q .object.sha)
             if [ "$(gh api "repos/$GH_REPO/compare/$now...$GITHUB_SHA" -q .status)" = behind ]; then echo "a newer one is there"; exit 0; fi
           fi
+          # A new number is what makes a release: every DynoShell out there updates to it.
+          there=$(curl -fsSL "https://github.com/$GH_REPO/releases/latest/download/update.json" | python3 -c 'import json, sys; print(json.load(sys.stdin)["version"])' || echo 0)
+          here=$(cat windows/VERSION)
+          if [ "$there" = "$here" ] || [ "$(printf '%s\n' "$there" "$here" | sort -V | tail -1)" = "$there" ]; then
+            echo "::notice::$here is not newer than $there, which is there already. For a release, raise windows/VERSION."; exit 0
+          fi
+          python3 windows/manifest.py DynoShell.exe update.json
           sha256sum DynoShell.exe > DynoShell.exe.sha256
           title="DynoShell for Windows $(cat windows/VERSION)"
           { cat windows/RELEASE.md; echo; echo "Built from ${GITHUB_SHA::7} on $(date -u +%F). SHA-256: \`$(cut -d' ' -f1 DynoShell.exe.sha256)\`"; } > notes.md
           if gh release view windows > /dev/null 2>&1; then
             gh release upload windows DynoShell.exe DynoShell.exe.sha256 --clobber
+            gh release upload windows update.json --clobber  # last: it says that the others are there
             gh api -X PATCH "repos/$GH_REPO/git/refs/tags/windows" -f sha="$GITHUB_SHA" -F force=true > /dev/null
             gh release edit windows --title "$title" --notes-file notes.md --latest
           else
-            gh release create windows DynoShell.exe DynoShell.exe.sha256 --target "$GITHUB_SHA" --title "$title" --notes-file notes.md --latest
+            gh release create windows DynoShell.exe DynoShell.exe.sha256 update.json --target "$GITHUB_SHA" --title "$title" --notes-file notes.md --latest
           fi

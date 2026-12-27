@@ -14,7 +14,7 @@ from pathlib import Path
 
 import psutil
 
-from . import paths
+from . import paths, updater
 from .paths import IS_WINDOWS, to_shell, to_system
 from .procs import Missing
 
@@ -471,6 +471,15 @@ def p_systemctl(args, run):
     raise Missing("systemctl")
 
 
+def p_python(args, run):
+    """The one script the shell starts with it: scripts/dynoshell-update."""
+    if not args or not args[0].endswith("dynoshell-update"):
+        raise Missing("python3")
+    state = updater.handle(args[1:], lambda text: native.news("updateProgress", text), win.metered, lambda: win.internet() == 4)
+    run.finish(0, json.dumps(state) + "\n")
+    native.on_main(lambda: native.update_news(args[1:], state), wait=False)
+
+
 def p_inhibit(_args, run):
     win.keep_awake(True)
     while not run.stopped:
@@ -530,7 +539,7 @@ PROGRAMS = {
     "cat": p_cat, "find": p_find, "hyprctl": p_hyprctl, "hyprsunset": p_hyprsunset, "pgrep": p_pgrep, "wpctl": p_wpctl, "pactl": p_pactl,
     "brightnessctl": p_brightnessctl, "ddcutil": p_ddcutil, "udevadm": p_udevadm, "pw-play": p_play, "notify-send": p_notify, "systemctl": p_systemctl,
     "systemd-inhibit": p_inhibit, "cliphist": p_cliphist, "wl-paste": p_wlpaste, "getent": p_getent, "mkdir": p_true, "hyprlock": p_lock,
-    "hyprshutdown": p_logout, "loginctl": p_lock, "timedatectl": p_timedatectl, "ps": p_true,
+    "hyprshutdown": p_logout, "loginctl": p_lock, "timedatectl": p_timedatectl, "ps": p_true, "python3": p_python,
 }
 
 

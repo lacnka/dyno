@@ -20,6 +20,7 @@ Item {
     property var mediaManager: null
     property var powerManager: null
     property var connectivityManager: null
+    property var updateManager: null
 
     property date now: new Date()
 
@@ -78,6 +79,7 @@ Item {
 
     // For tests.
     readonly property alias mediaCard: media
+    readonly property alias updateCard: updateNote
     readonly property alias dateItem: dateText
     readonly property alias userItem: userColumn
     readonly property alias backdropLayerItem: backdropLayer
@@ -388,6 +390,30 @@ Item {
             fontFamily: root.fontFamily
 
             visible: hasTrack && clockColumn.cardFits
+        }
+
+        Item {
+            width: 1
+            height: updateNote.visible ? (media.visible ? 10 : 18) : 0
+        }
+
+        LockUpdateCard {
+            id: updateNote
+
+            readonly property real above: dateText.height + clockText.height + (media.visible ? 18 + media.implicitHeight + 10 : 18)
+
+            anchors.horizontalCenter: parent.horizontalCenter
+
+            settings: root.settings
+            updateManager: root.updateManager
+            fontFamily: root.fontFamily
+            enabled: root.manager.phase === "locked"
+
+            // On a low screen there is no room between the clock and the picture.
+            visible: hasUpdate && clockColumn.restingY + above + implicitHeight + 4 <= userColumn.y
+
+            // The keyboard goes back to the passcode.
+            onChosen: field.focusInput()
         }
     }
 

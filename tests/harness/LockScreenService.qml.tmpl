@@ -183,6 +183,27 @@ PREFS_PROPS
         }
     }
     // "card shown, its distance to the user's picture, the date's to the pill"
+    // The card that says that an update is ready.
+    QtObject {
+        id: updater
+        property string reminder: "1.6.0"
+        property bool restartWaiting: false
+        function installNow(when) { restartWaiting = when === "now" }
+        function cancelWaiting() { restartWaiting = false }
+    }
+    function updateCard(width, height, version) {
+        updater.reminder = version
+        const c = lowScreen.createObject(stage, { width: width, height: height, updateManager: updater })
+        const card = c.updateCard, top = item => item.mapToItem(c, 0, 0).y
+        const words = [card.visible, card.visible && top(card) >= top(c.mediaCard) + c.mediaCard.height && top(card) + card.height <= top(c.userItem)]
+        card.choose()
+        words.push(updater.restartWaiting)
+        card.choose()
+        words.push(updater.restartWaiting)
+        c.destroy()
+        return words
+    }
+
     function onScreen(width, height) {
         const c = lowScreen.createObject(stage, { width: width, height: height })
         const top = item => item.mapToItem(c, 0, 0).y
@@ -654,6 +675,10 @@ PREFS_PROPS
             const big = onScreen(1024, 576), low = onScreen(960, 540), lowest = onScreen(911, 512)
             check("the song's card shows where it fits", big[0] && big[1] >= 4 && big[2] >= 5, big.join())
             check("on a low screen it is left out, and the date stays below the pill", !low[0] && low[1] > 0 && low[2] >= 5 && !lowest[0] && lowest[2] >= 5, low.join() + " / " + lowest.join())
+            const offer = updateCard(1366, 768, "1.6.0"), tight = updateCard(960, 540, "1.6.0"), none = updateCard(1366, 768, "")
+            check("the lock screen says that an update is ready, below the song", offer[0] && offer[1], offer.join(" "))
+            check("its button lets it install after unlocking, or not", offer[2] === true && offer[3] === false, offer.join(" "))
+            check("no card without an update, nor without room for it", !none[0] && !tight[0], [none[0], tight[0]].join(" "))
         } }
     ]
     property int index: -1

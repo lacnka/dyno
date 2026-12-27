@@ -40,6 +40,8 @@ Item {
     readonly property string restartBlock: UpdateModel.restartBlock(root.locked, root.fullscreen)
 
     readonly property bool attention: UpdateModel.needsAttention(root.status)
+    // The version the lock screen reminds of, "" when there is none.
+    readonly property string reminder: UpdateModel.reminds(root.status) ? root.status.available.version : ""
     readonly property string headline: UpdateModel.headline(root.status, root.busy)
 
     // Tests replace the program and the start delays.
@@ -148,7 +150,7 @@ Item {
             daily.stop()
             return
         }
-        daily.interval = Math.max(60000, UpdateModel.msUntilDue(root.status.checkedAt, Date.now()) || UpdateModel.DAY_MS)
+        daily.interval = UpdateModel.nextCheckMs(root.status.checkedAt, Date.now())
         daily.restart()
     }
 

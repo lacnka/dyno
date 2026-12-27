@@ -46,6 +46,7 @@ def keep_awake(on): pass
 def idle_seconds(): return 0
 def wired(): return {"present": False}
 def internet(): return 4
+def metered(): return False
 def layouts(): return [(1, "us", "English (US)")], 0
 def use_layout(i): pass
 def set_wallpaper(p, f): return True

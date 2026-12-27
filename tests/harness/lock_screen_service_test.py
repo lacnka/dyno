@@ -33,7 +33,7 @@ PROJECT = HERE.parents[1]
 
 # Every check in LockScreenService.qml.tmpl; a check that silently stops
 # reporting fails the test.
-EXPECTED_CHECKS = 147
+EXPECTED_CHECKS = 150
 
 
 def preference_lines() -> str:

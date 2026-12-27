@@ -10,7 +10,7 @@
 ![Version](https://img.shields.io/badge/version-1.5.0-brightgreen)
 ![Status](https://img.shields.io/badge/status-stable-brightgreen)
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4)
-![Windows version](https://img.shields.io/badge/Windows%20version-1.1.2-0078d4)
+![Windows version](https://img.shields.io/badge/Windows%20version-1.2-0078d4)
 ![Hyprland](https://img.shields.io/badge/Hyprland-0.55%2B%20(Lua%20config)-58e1ff)
 ![Quickshell](https://img.shields.io/badge/Quickshell-0.3.x-6c5ce7)
 ![Qt](https://img.shields.io/badge/Qt-6.12-41cd52)
@@ -50,7 +50,8 @@ One file, `DynoShell.exe`. No Hyprland, no Linux, nothing else to install.
 2. Put it where it can stay, and double-click it.
 3. The program is not signed, so Windows may warn about it: **More info**, then **Run anyway**.
 
-To update, choose **Quit** from its icon near the clock, download it again and replace the file. Your settings stay.
+It updates itself: a new version is fetched in the background, and **Update now** in Settings > Updates, or in the notification, installs it.
+From 1.1.2 or older, once by hand: choose **Quit** from its icon near the clock, download it again and replace the file. Your settings stay.
 [Every version and what it brought](docs/RELEASES.md).
 
 Right-click its icon near the clock for **Start with Windows** and **Quit**.
@@ -94,8 +95,7 @@ Marked *Linux*: done by Hyprland or a Linux program, so not in the Windows versi
 - **[Your computer](docs/MANUAL.md#settings-connections-and-devices)**: Wi-Fi, Bluetooth, sound, power, and
   [sounds and alarms](docs/MANUAL.md#settings--ringtones). *Linux*: VPN, displays, keyboard, touchpad gestures and most
   of accessibility.
-- **[Updates with one click](docs/MANUAL.md#settings--updates)**, tested before they are installed, and a way back. *Linux*; on Windows,
-  download the new file.
+- **[Updates with one click](docs/MANUAL.md#settings--updates)**, tested before they are installed, and a way back.
 
 On Linux nothing polls while idle: everything follows events, and timers stop when nothing needs them.
 

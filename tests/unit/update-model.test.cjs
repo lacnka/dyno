@@ -61,6 +61,8 @@ eq(m.isDue((now + 2 * day) / 1000, now), true, 'a check in the future (clock cha
 eq(m.msUntilDue(0, now), 0);
 eq(m.msUntilDue((now - day + 3600000) / 1000, now), 3600000, 'due in an hour');
 eq(m.msUntilDue((now - day + 10) / 1000, now), 60000, 'never sooner than a minute');
+eq(m.nextCheckMs((now - day + 3600000) / 1000, now), 3600000, 'the next check when the day is over');
+eq(m.nextCheckMs(0, now), 3600000, 'no answer yet: again in an hour');
 
 // What's new.
 eq(m.noteLines('- One\n\n* Two\n## Heading\n3. Three\n  plain  '), ['One', 'Two', 'Heading', 'Three', 'plain']);
@@ -101,6 +103,14 @@ eq(m.needsAttention(stale), false, 'an update still being prepared does not');
 eq(m.needsAttention(m.parseStatus(JSON.stringify({ problem: 'x' }))), true, 'a problem shows the dot');
 eq(m.needsAttention(m.parseStatus(JSON.stringify({ result: 'up-to-date' }))), false);
 eq(m.needsAttention(null), false);
+
+// What the lock screen reminds of.
+eq(m.reminds(ready), true, 'a ready update');
+eq(m.reminds(stale), false, 'not one still being prepared');
+eq(m.reminds(null), false);
+const left = Object.assign({}, ready, { declined: ready.available.version });
+eq(m.reminds(left), false, 'not one the person went back from');
+eq(m.needsAttention(left), false);
 
 // Argument lists (never a shell string).
 eq(m.checkArgs('main', false), ['--channel', 'main', '--json']);

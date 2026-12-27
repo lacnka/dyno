@@ -14,6 +14,7 @@ WlSessionLockSurface {
     property var mediaManager: null
     property var powerManager: null
     property var connectivityManager: null
+    property var updateManager: null
 
     // See-through until the content draws: the first frame then shows the
     // desktop the compositor still draws (or its own black once locked), not
@@ -40,6 +41,7 @@ WlSessionLockSurface {
         mediaManager: root.mediaManager
         powerManager: root.powerManager
         connectivityManager: root.connectivityManager
+        updateManager: root.updateManager
 
         now: clock.date
 

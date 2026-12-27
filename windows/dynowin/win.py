@@ -973,6 +973,17 @@ def internet() -> int:
     return 4
 
 
+def metered() -> bool:
+    """A connection that costs by the megabyte, or that the person marked so in Windows."""
+    try:
+        from winrt.windows.networking.connectivity import NetworkCostType, NetworkInformation
+        profile = NetworkInformation.get_internet_connection_profile()
+        return profile is not None and profile.get_connection_cost().network_cost_type in (NetworkCostType.FIXED, NetworkCostType.VARIABLE)
+    except Exception as error:
+        print("[update] metered or not:", type(error).__name__, error)
+        return False
+
+
 # =================================
 # KEYBOARD LAYOUTS
 # =================================

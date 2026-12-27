@@ -18,7 +18,7 @@ from PySide6.QtCore import Property, QBuffer, QIODevice, QMetaObject, QObject, Q
 from PySide6.QtGui import QCursor, QGuiApplication, QImage, QPainter
 from PySide6.QtQuick import QQuickImageProvider
 
-from . import commands, lock, paths
+from . import commands, lock, paths, updater
 from .paths import IS_WINDOWS, to_shell, to_system
 from .procs import POOL, detached, plain
 
@@ -171,6 +171,7 @@ class Native(QObject):
     bluetoothChanged = Signal()
     desktopsChanged = Signal()
     desktopChanged = Signal()
+    updateProgressChanged = Signal()
     windowEvent = Signal(str, str, arguments=["name", "data"])
     clickedOutside = Signal()
     notificationPosted = Signal("QVariant", arguments=["fields"])
@@ -186,7 +187,7 @@ class Native(QObject):
         self.main_thread = threading.get_ident()
         self.values = {"apps": [], "media": {}, "battery": {"present": False, "onBattery": False}, "powerMode": 1,
                        "wifi": {"present": False, "enabled": False, "networks": []}, "wired": {"present": False}, "internet": 0,
-                       "bluetooth": {"present": False, "enabled": False, "devices": []}, "desktops": [{"id": 1, "name": "1", "windows": 1}], "desktop": 1}
+                       "bluetooth": {"present": False, "enabled": False, "devices": []}, "desktops": [{"id": 1, "name": "1", "windows": 1}], "desktop": 1, "updateProgress": ""}
         self.art = b""
         self.fullscreen = False
         self.screens_now = self._look_at_screens()
@@ -196,6 +197,7 @@ class Native(QObject):
         self.was_down = False
         self.ipc = {}
         self.answered = {}
+        self.own_buttons = {}  # notification -> what its buttons do
         self.numbers = itertools.count(1_000_000)
         self.notices_ready = False
         self.sounds = {}
@@ -680,13 +682,31 @@ class Native(QObject):
 
     @Slot(int, str)
     def notificationAction(self, number, key):
+        if number in self.own_buttons:
+            self.own_buttons.pop(number).get(key, lambda: None)()
+            return
         self.answered[number] = key
         self._system("notification_open", number)
 
     @Slot(int)
     def notificationClosed(self, number):
+        self.own_buttons.pop(number, None)
         self.answered.setdefault(number, "")
         self._system("notification_remove", number)
+
+    def update_news(self, args, state):
+        """What a person should hear of an answer of the updater. The lock screen and Settings show it by themselves."""
+        here, offer = state["current"]["version"], state["available"]
+        show = lambda: self.ask("updates", "show")
+        if "--confirm" in args and state["result"] == "started-fine":
+            number = self.notify(f"DynoShell is now {here}", "The update is installed. Your settings are as they were.", actions=[{"identifier": "show", "text": "Updates"}])
+            self.own_buttons[number] = {"show": show}
+        elif "--channel" in args and offer and state["prepared"] and offer["version"] != state["declined"] and not updater.told(offer["version"]):
+            number = self.notify(f"DynoShell {offer['version']} is ready", "Installing it takes about half a minute. DynoShell closes and comes back by itself.",
+                                 actions=[{"identifier": "install", "text": "Update now"}, {"identifier": "show", "text": "What's new"}])
+            self.own_buttons[number] = {"install": lambda: self.ask("updates", "install"), "show": show}
+        elif "--apply" in args or "--rollback" in args:
+            self.ask("updates", "refresh")  # still here, so it did not work: Settings says why
 
     # -- sound
     def play(self, path, volume, key):
@@ -783,3 +803,4 @@ class Native(QObject):
     bluetooth = Property("QVariant", _value("bluetooth"), notify=bluetoothChanged)
     desktops = Property("QVariant", _value("desktops"), notify=desktopsChanged)
     desktop = Property(int, _value("desktop"), notify=desktopChanged)
+    updateProgress = Property(str, _value("updateProgress"), notify=updateProgressChanged)

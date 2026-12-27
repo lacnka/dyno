@@ -12,7 +12,7 @@ PROJECT = HERE.parent
 OUT = HERE / "build" / "shell"
 
 # Pages about Hyprland, or about something Windows has its own settings for.
-HIDDEN = ["windows", "windowlook", "windowmotion", "workspaces", "windowrules", "vpn", "network", "display", "keyboard", "pointer", "hyprland", "updates"]
+HIDDEN = ["windows", "windowlook", "windowmotion", "workspaces", "windowrules", "vpn", "network", "display", "keyboard", "pointer", "hyprland"]
 
 CHANGES = {
     # A window is moved by Windows, not with Hyprland's Lua.
@@ -63,6 +63,21 @@ CHANGES = {
         ("            id: input\n", "            id: input\n            echoMode: root.hidden ? TextInput.Password : TextInput.Normal\n"),
     ],
     "components/settings/PageStage.qml": [("Your own screen locker is used", "Only Windows locks")],
+    # Updates: the page and its service as they are, with dynowin/updater.py behind them.
+    "components/services/UpdateManager.qml": [
+        ("readonly property string headline: UpdateModel", 'readonly property string headline: Native.updateProgress !== "" ? Native.updateProgress : UpdateModel'),
+    ],
+    "components/settings/pages/UpdatesPage.qml": [
+        ("    SettingsChoice {\n", "    SettingsChoice {\n        visible: false\n"),
+        ('label: "At next login"', 'label: "At next start"'),
+        ('label: "Not at next login"', 'label: "Not at next start"'),
+        ("A few seconds after you log in, and not on a metered connection. Nothing is installed without you.",
+         "And right after DynoShell starts, not on a metered connection. A new version is downloaded and then waits for you."),
+        ('"Updates come only from github.com/lacnka/dyno. Your settings are backed up before each one, "\n', '"Updates come only from github.com/lacnka/dyno. DynoShell closes and comes back by itself in about half a minute, with your settings. "\n'),
+        ('"and if the new version does not start within 30 seconds the one before comes back by itself. "\n', '"If the new version does not start, the one before comes back."\n'),
+        ('            + "In a terminal: dynoshell-update, dynoshell-update --status, dynoshell-update --rollback."\n', ""),
+    ],
+    "components/data/UpdateModel.js": [("installs when you next log in.", "installs when DynoShell starts next.")],
     "components/data/Recording.js": [(r"if (/\.mkv$/.test(line))", r"if (/\.(mkv|mp4)$/.test(line))")],
     "components/settings/SettingsMovedLink.qml": [("    id: root\n", "    id: root\n    opacity: HIDDEN.indexOf(root.page) >= 0 ? 0 : 1\n    enabled: opacity > 0\n".replace("HIDDEN", json.dumps(HIDDEN)))],
     "components/settings/pages/AccessibilityPage.qml": [
@@ -102,7 +117,7 @@ function shown(id) { return HIDDEN.indexOf(id) < 0 }
 PAGES = PAGES.filter(function (p) { return shown(p.id) })
 GROUPS = GROUPS.filter(function (g) { return PAGES.some(function (p) { return p.group === g.id }) })
 var NO_OPTIONS = ["Screen zoom", "Shortcut zoom level", "Keep the cursor centred", "Cursor size", "Hide the cursor while typing", "Hide when not moved",
-    "Find my cursor now", "Colour filter", "Repeat rate", "Repeat delay", "Balance", "Only the wallpaper shows through", "Lock shortcut"]
+    "Find my cursor now", "Colour filter", "Repeat rate", "Repeat delay", "Balance", "Only the wallpaper shows through", "Lock shortcut", "Update channel"]
 ENTRIES.push({ page: "lockscreen", title: "Passcode", keywords: "passcode password pin second lock code change remove" })
 PAGES.forEach(function (p) { if (p.id === "lockscreen") p.subtitle = "A second lock screen after the one of Windows, with a passcode of its own." })
 ENTRIES = ENTRIES.filter(function (e) { return shown(e.page) && NO_OPTIONS.indexOf(e.title) < 0 })
@@ -110,6 +125,7 @@ ENTRIES = ENTRIES.filter(function (e) { return shown(e.page) && NO_OPTIONS.index
 
 
 NEWS = [
+    ("reset", "It updates itself", "A new version is fetched for you and waits. One click installs it, one goes back. Settings > Updates."),
     ("island", "Only the Island at rest", "The pills beside it come when you point at it and go a moment after you leave. Settings > Island & Popups."),
     ("lock", "A second lock screen", "After the one of Windows, with a passcode of its own. Settings > Lock Screen."),
     ("layers", "It goes on after unlocking", "The Island stood still after Windows was locked and opened again."),

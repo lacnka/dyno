@@ -6,6 +6,7 @@
 // (never a shell string).
 
 var DAY_MS = 24 * 60 * 60 * 1000
+var RETRY_MS = 60 * 60 * 1000
 // The daily check waits this long after the shell starts.
 var START_DELAY_MS = 8000
 // The shell reports "started fine" after running this long.
@@ -34,7 +35,7 @@ function emptyStatus() {
     return {
         ok: false, channel: "stable", current: { version: "", commit: "" }, checkedAt: 0,
         available: null, ready: false, selfTest: "", installAtLogin: false, problem: "",
-        result: "", history: [], pending: false
+        result: "", history: [], pending: false, declined: ""
     }
 }
 
@@ -70,6 +71,7 @@ function parseStatus(text) {
     status.problem = String(raw.problem || "")
     status.result = String(raw.result || "")
     status.pending = raw.pending === true
+    status.declined = String(raw.declined || "")
     status.history = Array.isArray(raw.history) ? raw.history.slice(0, 3).map(function (h) {
         return { version: String(h.version || ""), commit: String(h.commit || ""),
                  leftAt: Number(h.leftAt) || 0, reason: String(h.reason || "") }
@@ -87,6 +89,11 @@ function msUntilDue(checkedAtSeconds, nowMs) {
     if (isDue(checkedAtSeconds, nowMs))
         return 0
     return Math.max(60000, Number(checkedAtSeconds) * 1000 + DAY_MS - nowMs)
+}
+
+// When to look again: a check that got no answer (no internet yet) is tried again soon.
+function nextCheckMs(checkedAtSeconds, nowMs) {
+    return msUntilDue(checkedAtSeconds, nowMs) || RETRY_MS
 }
 
 // "What's new": the lines of the notes, bullets and blank lines dropped.
@@ -146,9 +153,15 @@ function restartBlock(locked, fullscreen) {
     return ""
 }
 
+// An update is ready and the person did not go back from it: the lock screen says so.
+function reminds(status) {
+    return !!status && status.ok && status.available !== null && status.ready
+        && status.available.version !== status.declined
+}
+
 // The quiet dot on the Settings button: an update is ready or something went wrong.
 function needsAttention(status) {
-    return !!status && status.ok && ((status.available !== null && status.ready) || status.problem !== "")
+    return !!status && status.ok && (reminds(status) || status.problem !== "")
 }
 
 function checkArgs(channel, automatic) {

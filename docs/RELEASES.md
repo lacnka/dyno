@@ -5,7 +5,16 @@
 The numbers are those of the Windows version; it is made from [DynoShell by falaaaaaaafel](https://github.com/falaaaaaaafel/dynoshell) 1.5.0.
 **2.0** would be a big redesign, **1.1** brings something new, **1.1.1** only fixes bugs. Up to 1.1.1 the program itself still says 1.5.0.
 
-## 1.1.2 - 2026-12-27 (newest)
+## 1.2 - 2026-12-27 (newest)
+
+### New
+- DynoShell updates itself. It looks for a new version once a day, fetches it, and then waits for you: **Settings > Updates > Update now**.
+  It closes and comes back by itself in about half a minute, with your settings.
+- A new version is announced by a notification, by a card on the lock screen and by a dot on the Settings button.
+- **Go back** in Settings > Updates brings the version from before. If a new one does not start, that happens by itself.
+- **Check for updates** in the menu of the icon near the clock.
+
+## 1.1.2 - 2026-12-27
 
 ### Fixed
 - The pills beside the Island (windows, music, the bell and the others) stayed after pointing at it. Now only the Island is there while it rests:

@@ -4868,6 +4868,9 @@ Nothing is installed until you click.
 
 This page has no tabs.
 
+**On Windows** there is no update channel, the update is fetched before you are told, and **At next login** is called **At next start**. DynoShell
+closes for about half a minute and comes back as the new version. One earlier version is kept to go back to.
+
 #### On this page
 
 | Option | What it does | Default |
@@ -4887,6 +4890,7 @@ This page has no tabs.
 | Update channel | **Stable releases**: finished releases only, each checked against its published SHA-256. **Follow main**: every change as soon as it is on GitHub; newer, and sometimes rough. | Stable releases |
 | Check once a day | Checks a few seconds after you log in, and not on a metered connection. Nothing is installed without you. | On |
 | **Earlier versions** | Up to three versions you used before, each with "Used until …". **Go back** returns to that version. Shown only when there are earlier versions. | — |
+| Reminders | When an update is ready: a card on the lock screen (its button installs the update after you unlock) and a dot on the Settings button. | — |
 | Note at the bottom | Updates come only from the project's GitHub repository. Your settings are backed up before each one. If the new version does not start within 30 seconds, the one before comes back by itself. | — |
 
 #### How to

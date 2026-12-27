@@ -12,6 +12,7 @@ winrt-Windows.ApplicationModel
 winrt-Windows.Media
 winrt-Windows.Media.Control
 winrt-Windows.Storage.Streams
+winrt-Windows.Networking.Connectivity
 winrt-Windows.UI.Notifications
 winrt-Windows.UI.Notifications.Management
 winrt-Windows.Devices.Bluetooth

@@ -831,6 +831,32 @@ PanelWindow {
         fullscreen: fullscreenWatcher.fullscreen
     }
 
+    //   qs ipc call updates show | check | install | back     (install: only what Settings > Updates has ready)
+    IpcHandler {
+        target: "updates"
+
+        function show(): void {
+            settingsWindow.openPage("updates", "")
+            panel.openSettings()
+        }
+
+        function check(): void {
+            updateBackend.checkNow()
+        }
+
+        function install(): void {
+            updateBackend.installNow("now")
+        }
+
+        function back(): void {
+            updateBackend.goBack(1)
+        }
+
+        function refresh(): void {
+            updateBackend.refresh()
+        }
+    }
+
     // One look at the window in front for everything that waits or stays quiet.
     FullscreenWatcher {
         id: fullscreenWatcher
@@ -1366,6 +1392,7 @@ PanelWindow {
                 mediaManager: mediaBackend
                 powerManager: powerBackend
                 connectivityManager: connectivityBackend
+                updateManager: updateBackend
             }
         }
 

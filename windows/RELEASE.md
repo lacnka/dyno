@@ -1,8 +1,12 @@
 **Download `DynoShell.exe` below and double-click it.** For Windows 10 and 11. Nothing else to install.
 
 - The program is not signed, so Windows may warn about it: **More info**, then **Run anyway**.
-- To update, choose **Quit** from its icon near the clock and replace the file. Your settings stay.
+- It updates itself: **Settings > Updates**. From 1.1.2 or older, once by hand: choose **Quit** from its icon near the clock and replace the file. Your settings stay.
 - Shortcuts and what differs from Linux: [the guide](https://github.com/lacnka/dyno/blob/main/windows/README.md).
+
+### New in 1.2
+- **DynoShell updates itself.** It fetches a new version in the background and tells you, also on the lock screen. **Update now** in
+  **Settings > Updates** installs it, and **Go back** brings the one from before.
 
 ### Fixed in 1.1.2
 - **Only the Island stays while it rests.** The pills beside it come when you point at it and go a moment after you leave. To keep them always,

@@ -146,6 +146,7 @@ def main(argv=None):
     startup = QAction("Start with Windows", menu, checkable=True, checked=commands.win.starts_with_windows())
     startup.toggled.connect(lambda on: commands.win.start_with_windows(on, sys.executable))
     menu.addAction(startup)
+    menu.addAction("Check for updates", lambda: [native.ask("updates", "show"), native.ask("updates", "check")])
     menu.addSeparator()
     menu.addAction("Quit DynoShell", app.quit)
     tray.setContextMenu(menu)
