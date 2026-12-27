@@ -50,6 +50,7 @@ One file, `DynoShell.exe`. No Hyprland, no Linux, nothing else to install.
 3. The program is not signed, so Windows may warn about it: **More info**, then **Run anyway**.
 
 To update, choose **Quit** from its icon near the clock, download it again and replace the file. Your settings stay.
+[What each version fixed](docs/RELEASES.md).
 
 Right-click its icon near the clock for **Start with Windows** and **Quit**.
 

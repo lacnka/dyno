@@ -1,0 +1,33 @@
+# DynoShell for Windows: every version
+
+All of them are DynoShell 1.5.0. **[Download the newest](https://github.com/lacnka/dyno/releases/latest/download/DynoShell.exe)**
+
+## Build 3 - 2026-12-26 (newest)
+
+### Fixed
+- The Island sometimes stayed behind the other windows after a game or a film in fullscreen.
+- After a fullscreen app closes, the keyboard goes back to your app and not to the Island.
+
+## Build 2 - 2026-12-26
+
+### Fixed
+- The Island floats over a maximised app and does not push it down any more, also with a taskbar that hides itself.
+- The cover of the playing song vanished from the small Island after pointing at it, and an empty space stayed.
+
+### Known problem
+- The Island can stay behind the other windows after a game or a film in fullscreen (fixed in build 3).
+
+## Build 1 - 2026-12-26
+
+The first DynoShell for Windows.
+
+### New
+- The original interface in one program, `DynoShell.exe`, for Windows 10 and 11. No Hyprland, no Linux, nothing else to install.
+- The Island with its popups: Control Centre, calendar, weather, notifications, search, clipboard and emoji, system information, power.
+- Settings in a window of its own.
+- Shortcuts, an icon near the clock, and **Start with Windows**.
+
+### Known problems
+- The Island keeps a strip at the top of the screen, so a maximised app starts below it (fixed in build 2).
+- The cover of the playing song vanishes from the small Island after pointing at it (fixed in build 2).
+- The Island can stay behind the other windows after a game or a film in fullscreen (fixed in build 3).
