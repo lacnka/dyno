@@ -12,13 +12,56 @@ PROJECT = HERE.parent
 OUT = HERE / "build" / "shell"
 
 # Pages about Hyprland, or about something Windows has its own settings for.
-HIDDEN = ["windows", "windowlook", "windowmotion", "workspaces", "windowrules", "lockscreen", "vpn", "network", "display", "keyboard", "pointer", "hyprland", "updates"]
+HIDDEN = ["windows", "windowlook", "windowmotion", "workspaces", "windowrules", "vpn", "network", "display", "keyboard", "pointer", "hyprland", "updates"]
 
 CHANGES = {
     # A window is moved by Windows, not with Hyprland's Lua.
     "components/services/WindowManager.qml": [
         ("        const lua = WindowActions.lua(address, what)\n", "        Native.windowAction(String(address), String(what))\n        again.restart()\n        return true\n        const lua = \"\"\n"),
     ],
+    # The second lock screen, behind the one of Windows (dynowin/lock.py).
+    "components/services/LockScreenManager.qml": [
+        ('avatarFound && avatarPath !== "" ? "file://" + avatarPath : ""', "SecondLock.avatar"),
+        ("        if (root.phase !== \"unlocked\" || root.preparing || root.capturing)\n", "        SecondLock.askedFor()\n\n        if (root.phase !== \"unlocked\" || root.preparing || root.capturing)\n"),
+    ],
+    "components/lock/LockPasswordField.qml": [
+        ("hasText: input.length > 0\n", "hasText: input.length > 0 || !SecondLock.passcodeSet\n"),
+        ("if (!root.acceptsInput || input.length === 0)", "if (!root.acceptsInput || !root.hasText)"),
+    ],
+    "components/lock/LockScreenContent.qml": [
+        ("            font.pixelSize: 12\n        }\n    }\n", """            font.pixelSize: 12
+        }
+
+        Text {
+            anchors.horizontalCenter: parent.horizontalCenter
+
+            visible: SecondLock.passcodeSet
+            text: "Forgot passcode?"
+            color: Qt.rgba(1, 1, 1, forgotArea.containsMouse ? 0.95 : 0.6)
+
+            font.family: root.fontFamily
+            font.pixelSize: 12
+
+            MouseArea {
+                id: forgotArea
+
+                anchors.fill: parent
+                anchors.margins: -6
+                enabled: root.manager.phase === "locked"
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+
+                onClicked: SecondLock.forgot()
+            }
+        }
+    }
+"""),
+    ],
+    "components/settings/SettingsTextField.qml": [
+        ("    property bool draft: false\n", "    property bool draft: false\n    property bool hidden: false\n"),
+        ("            id: input\n", "            id: input\n            echoMode: root.hidden ? TextInput.Password : TextInput.Normal\n"),
+    ],
+    "components/settings/PageStage.qml": [("Your own screen locker is used", "Only Windows locks")],
     "components/data/Recording.js": [(r"if (/\.mkv$/.test(line))", r"if (/\.(mkv|mp4)$/.test(line))")],
     "components/settings/SettingsMovedLink.qml": [("    id: root\n", "    id: root\n    opacity: HIDDEN.indexOf(root.page) >= 0 ? 0 : 1\n    enabled: opacity > 0\n".replace("HIDDEN", json.dumps(HIDDEN)))],
     "components/settings/pages/AccessibilityPage.qml": [
@@ -29,6 +72,17 @@ CHANGES = {
     "components/settings/pages/AboutPage.qml": [("A modular Quickshell desktop shell for Hyprland, built around a centralized geometry, appearance and motion system.",
                                                 "DynoShell for Windows: the original interface, on a layer that talks to Windows instead of Hyprland.")],
     "shell.qml": [
+        ("    // Unlocking is the usual way back from sleep: catch up on alarms.\n", """    // Win+L, sleep, a closed lid: up while Windows is locked, so it is there when you are back.
+    Connections {
+        target: SecondLock
+        function onSessionLockedChanged() {
+            if (SecondLock.sessionLocked && lockScreenManager.enabled)
+                lockScreenManager.startLock(true)
+        }
+    }
+
+    // Unlocking is the usual way back from sleep: catch up on alarms.
+"""),
         # The Island floats over a maximised app: no strip of the screen is kept free for it.
         ("        exclusiveZone: appSettings.idleReservedTopHeight\n", "        exclusiveZone: 0\n"),
         ("onMinimiseRequested: windowBackend.run(settingsPlace.address, \"minimise\")", "onMinimiseRequested: settingsFrame.showMinimized()"),
@@ -45,7 +99,9 @@ function shown(id) { return HIDDEN.indexOf(id) < 0 }
 PAGES = PAGES.filter(function (p) { return shown(p.id) })
 GROUPS = GROUPS.filter(function (g) { return PAGES.some(function (p) { return p.group === g.id }) })
 var NO_OPTIONS = ["Screen zoom", "Shortcut zoom level", "Keep the cursor centred", "Cursor size", "Hide the cursor while typing", "Hide when not moved",
-    "Find my cursor now", "Colour filter", "Repeat rate", "Repeat delay", "Balance", "Only the wallpaper shows through"]
+    "Find my cursor now", "Colour filter", "Repeat rate", "Repeat delay", "Balance", "Only the wallpaper shows through", "Lock shortcut"]
+ENTRIES.push({ page: "lockscreen", title: "Passcode", keywords: "passcode password pin second lock code change remove" })
+PAGES.forEach(function (p) { if (p.id === "lockscreen") p.subtitle = "A second lock screen after the one of Windows, with a passcode of its own." })
 ENTRIES = ENTRIES.filter(function (e) { return shown(e.page) && NO_OPTIONS.indexOf(e.title) < 0 })
 """ % json.dumps(HIDDEN)
 

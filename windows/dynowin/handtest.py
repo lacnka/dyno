@@ -202,6 +202,71 @@ def steps(runner):
     else:
         print("note: no virtual desktops here")
 
+    # The second lock screen, with the real keys. Windows itself is not locked here: nobody could unlock this machine again.
+    lock, true_lock, true_state = native.lock, win.lock, win.session_locked
+    away, asked = [False], []
+    win.lock, win.session_locked = lambda: asked.append(1), lambda: away[0]
+    subprocess.Popen(["notepad.exe"])
+    for _ in range(20):
+        yield 500
+        if apps("notepad"):
+            break
+    yield 1000
+    note = apps("notepad")[0]["hwnd"]
+    win.take_focus(note)
+    yield 500
+    lock.setPasscode("", "blue42")
+    centre = ((g.x() + g.width() // 2) * ratio, (g.y() + 420) * ratio)
+    user32.SetCursorPos(int(centre[0]), int(centre[1]))
+    native.ask("lock", "lock")
+    yield 3000
+    own_lock = next(iter(lock.covers.values()), 0)
+    held = lambda: own_lock and win.foreground() == own_lock and under(*centre) == own_lock and under(*island) == own_lock
+    runner.picture("locked")
+    check("the lock screen is over everything and has the keyboard", held(), f"{own_lock:#x}, foreground {win.foreground():#x}, there {under(*centre):#x}")
+    check("Windows was asked to lock too", len(asked) == 1, len(asked))
+    check("the keys that leave a window are held back", lock.guard is not None and lock.guard.works)
+    for name, codes in (("Alt+Tab", (0x12, 0x09)), ("the Windows key", (0x5B,)), ("Win+D", (0x5B, 0x44)), ("Ctrl+Escape", (0x11, 0x1B)), ("Alt+F4", (0x12, 0x73)), ("Alt+Space", (0x12, 0x20))):
+        key(*codes)
+        yield 250
+        soon = held()
+        yield 700
+        check(name + " does not leave it", soon and held() and popup() == "" and not user32.IsIconic(note), f"foreground {win.foreground():#x}")
+    form = subprocess.Popen(["powershell", "-NoProfile", "-Command", "Add-Type -A System.Windows.Forms; $f=New-Object Windows.Forms.Form; $f.TopMost=$true; $f.WindowState='Maximized';"
+                             "$f.Add_Shown({$f.Activate()}); $f.ShowDialog()"], creationflags=NO_WINDOW)
+    yield 6000
+    check("another window that wants to be on top does not cover it", held(), f"foreground {win.foreground():#x}, there {under(*centre):#x}")
+    form.kill()
+
+    def typed(text):
+        for letter in text:
+            key(ord(letter))
+            yield 60
+        key(0x0D)
+        yield 1800
+    yield from typed("WRONG")
+    check("a wrong passcode does not open it with the keyboard", held() and lock.wrong == 1, lock.wrong)
+    yield from typed("BLUE42")
+    user32.SetCursorPos(int(island[0]), int(island[1]))
+    yield 700
+    check("the right one does with the keyboard", not lock.covers and not native.locked, len(lock.covers))
+    check("the app has the keyboard again", win.foreground() == note, f"{win.foreground():#x}")
+    check("the Island is back", under(*island) == own)
+    user32.SetCursorPos(int(centre[0]), int(centre[1]))
+    away[0] = True
+    yield 2500
+    away[0] = False
+    yield 1000
+    own_lock = next(iter(lock.covers.values()), 0)
+    runner.picture("after-windows")
+    check("it is there after Windows unlocks", held(), f"{own_lock:#x}, foreground {win.foreground():#x}")
+    yield from typed("BLUE42")
+    check("and opens", not lock.covers)
+    lock.setPasscode("blue42", "")
+    win.lock, win.session_locked = true_lock, true_state
+    native.windowAction(hex(note), "close")
+    yield 1200
+
     picture = Path(runner.out).resolve() / "screen-idle.png"
     native.setWallpaper(paths.to_shell(picture), "fill")
     yield 1500
@@ -242,3 +307,10 @@ def steps(runner):
         user32.GetClassNameW(front, name, 256)
         check("the keyboard went back to an app", front and front not in [p["hwnd"] for p in native.panels], f"{front:#x} {name.value!r}")
         check("and the Island is still above it", under(*centre) == own)
+
+    # The last one: the real thing, if this machine can do it.
+    win.lock()
+    yield 3000
+    print("note: Windows locked:", win.session_locked(), "and the second lock screen is up:", bool(lock.covers))
+    if win.session_locked():
+        check("the second lock screen comes with the real one of Windows", bool(lock.covers))

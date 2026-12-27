@@ -18,7 +18,7 @@ from PySide6.QtCore import Property, QBuffer, QIODevice, QMetaObject, QObject, Q
 from PySide6.QtGui import QCursor, QGuiApplication, QImage, QPainter
 from PySide6.QtQuick import QQuickImageProvider
 
-from . import commands, paths
+from . import commands, lock, paths
 from .paths import IS_WINDOWS, to_shell, to_system
 from .procs import POOL, detached, plain
 
@@ -134,7 +134,7 @@ class Pictures(QQuickImageProvider):
         elif kind == "art":
             image = QImage.fromData(self.native.art)
         elif kind == "screen":
-            image = self.native.on_main(lambda: self.native.picture_of(rest.rsplit("/", 1)[0]))
+            image = self.native.on_main(lambda: self.native.behind_lock(rest.rsplit("/", 1)[0]))
         if size is not None:
             size.setWidth(image.width())
             size.setHeight(image.height())
@@ -209,6 +209,8 @@ class Native(QObject):
         self.wifi_api = win.Wifi()
         self.system = None  # winrt.py's part, set by app.py
         self.stopping = False
+        self.locked = False  # DynoShell's own lock screen is up
+        self.lock = lock.SecondLock(self)
 
         app = QGuiApplication.instance()
         app.screenAdded.connect(self._screens_moved)
@@ -289,6 +291,11 @@ class Native(QObject):
         self.news("desktop", now)
 
     def _look_windows(self):
+        away = win.session_locked()
+        if away is not None and away != self.lock.session_locked:
+            self.on_main(lambda: self.lock.session(away))
+        if self.locked or away:
+            return
         full = win.is_fullscreen()
         if full != self.fullscreen:
             self.fullscreen = full
@@ -357,6 +364,12 @@ class Native(QObject):
         screen = QGuiApplication.screenAt(QPoint(g["x"] + 5, g["y"] + 5)) or QGuiApplication.primaryScreen()
         return screen.grabWindow(0).toImage()
 
+    def behind_lock(self, name):
+        if not self.lock.session_locked:
+            return self.picture_of(name)
+        s = next((s for s in self.screens_now if s["name"] == name), self.screens_now[0])
+        return self.lock.backdrop(round(s["width"] * s["devicePixelRatio"]), round(s["height"] * s["devicePixelRatio"]))
+
     def screenshot(self, path):
         image = self.picture_of(self.screens_now[0]["name"])
         if image.isNull() or not image.save(path):
@@ -420,11 +433,13 @@ class Native(QObject):
         self._style(p)
         if focus == 1:
             self._take_keyboard(p)
-        elif focus == 0 and win.foreground() == p["hwnd"]:
+        elif focus == 0 and not self.locked and win.foreground() == p["hwnd"]:
             win.give_focus(self.focus_owner)
 
     def _keyboard_back(self):
         """To the app that had it last and is still there."""
+        if self.locked:
+            return
         front = win.foreground()
         if not any(p["hwnd"] == front and p["focus"] == 0 for p in self.panels):
             return
@@ -434,7 +449,17 @@ class Native(QObject):
             if win.foreground() == hwnd:
                 break
 
+    def unlocked(self):
+        """The lock screen is gone: everything as it was."""
+        self.locked = False
+        for p in self.panels:
+            p["above"] = None
+        self._restack()
+        win.give_focus(self.focus_owner)
+
     def _take_keyboard(self, p):
+        if self.locked:
+            return
         front = win.foreground()
         if front not in [q["hwnd"] for q in self.panels]:
             self.focus_owner = front
@@ -447,6 +472,8 @@ class Native(QObject):
 
     def _restack(self):
         """Above the apps, but never above a game or a film in fullscreen."""
+        if self.locked:
+            return
         for p in self.panels:
             above = not self.fullscreen or p["layer"] >= 3
             if p["hwnd"] and p["window"].isVisible() and p["above"] != above:
@@ -459,6 +486,8 @@ class Native(QObject):
     def windowShown(self, window):
         hwnd = int(window.winId())
         win.round_corners(hwnd)
+        if self.locked:
+            return
         window.raise_()
         window.requestActivate()
         win.take_focus(hwnd)
@@ -728,6 +757,8 @@ class Native(QObject):
         self.ipc[target] = handler
 
     def ask(self, target, name, *args):
+        if self.locked:
+            return
         handler = self.ipc.get(target)
         if handler is not None:
             handler.call(name, list(args))

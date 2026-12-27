@@ -149,6 +149,79 @@ def round_corners(hwnd: int) -> None:
     dwmapi.DwmSetWindowAttribute(hwnd, 33, byref(value), 4)
 
 
+def keep_over(ours: list[int]) -> None:
+    """Puts these windows on top again when another one is above them."""
+    for hwnd in ours:
+        over = hwnd
+        for _ in range(500):
+            over = user32.GetWindow(over, 3)
+            if not over:
+                break
+            if over not in ours and user32.IsWindowVisible(over):
+                user32.SetWindowPos(hwnd, HWND(0 if user32.GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & EX_TOPMOST else -1), 0, 0, 0, 0, SWP)
+                break
+
+
+class KBDLLHOOKSTRUCT(Structure):
+    _fields_ = [("vk", wintypes.DWORD), ("scan", wintypes.DWORD), ("flags", wintypes.DWORD), ("time", wintypes.DWORD), ("extra", ctypes.c_size_t)]
+
+
+KEYPROC = WINFUNCTYPE(ctypes.c_ssize_t, c_int, wintypes.WPARAM, wintypes.LPARAM)
+user32.SetWindowsHookExW.restype = c_void_p
+user32.SetWindowsHookExW.argtypes = [c_int, KEYPROC, c_void_p, wintypes.DWORD]
+user32.CallNextHookEx.restype = ctypes.c_ssize_t
+user32.CallNextHookEx.argtypes = [c_void_p, c_int, wintypes.WPARAM, wintypes.LPARAM]
+user32.UnhookWindowsHookEx.argtypes = [c_void_p]
+kernel32.GetModuleHandleW.restype = c_void_p
+kernel32.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
+
+
+class KeyGuard:
+    """While DynoShell's lock screen is up: no Start menu, no Alt+Tab, no Alt+F4. It looks only for those keys and keeps nothing.
+    Ctrl+Alt+Del and Win+L always work. When the program hangs, every key goes through again."""
+
+    def __init__(self):
+        self.alive = time.monotonic()
+        self.thread = 0
+        self.ended = False
+        self.win_held = False
+        self.works = False
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def _run(self):
+        self.thread = kernel32.GetCurrentThreadId()
+        called = KEYPROC(self._key)
+        hook = user32.SetWindowsHookExW(13, called, kernel32.GetModuleHandleW(None), 0)
+        self.works = bool(hook)
+        if not hook:
+            print("[lock] the keys that leave a window could not be held back:", ctypes.get_last_error())
+            return
+        msg = wintypes.MSG()
+        while not self.ended and user32.GetMessageW(byref(msg), None, 0, 0) > 0:
+            pass
+        user32.UnhookWindowsHookEx(hook)
+
+    def _key(self, code, what, data):
+        if code == 0 and time.monotonic() - self.alive < 3:
+            key = KBDLLHOOKSTRUCT.from_address(data)
+            up, alt = bool(key.flags & 0x80), bool(key.flags & 0x20)
+            if key.vk in (0x5B, 0x5C):
+                self.win_held = not up
+                return 1
+            if self.win_held and key.vk == 0x4C and not up:
+                user32.LockWorkStation()
+                return 1
+            if self.win_held or alt and key.vk in (0x09, 0x1B, 0x20, 0x73) or key.vk == 0x1B and user32.GetAsyncKeyState(0x11) & 0x8000:
+                if not up:
+                    return 1
+        return user32.CallNextHookEx(None, code, what, data)
+
+    def stop(self):
+        self.ended = True
+        if self.thread:
+            user32.PostThreadMessageW(self.thread, 0x12, 0, 0)
+
+
 def buttons_down() -> bool:
     return any(user32.GetAsyncKeyState(key) & 0x8000 for key in (1, 2, 4))
 
@@ -698,6 +771,47 @@ def power(action: str) -> bool:
 
 def lock() -> None:
     user32.LockWorkStation()
+
+
+class WTSINFOEX(Structure):
+    _fields_ = [("level", wintypes.DWORD), ("unused", wintypes.DWORD), ("session", wintypes.ULONG), ("state", c_int), ("flags", c_long)]
+
+
+def session_locked() -> bool | None:
+    """Whether the lock screen of Windows is up. None: Windows does not say."""
+    wts = ctypes.WinDLL("wtsapi32")
+    wts.WTSQuerySessionInformationW.argtypes = [c_void_p, wintypes.DWORD, c_int, c_void_p, c_void_p]
+    wts.WTSFreeMemory.argtypes = [c_void_p]
+    data, size = c_void_p(), wintypes.DWORD()
+    if not wts.WTSQuerySessionInformationW(None, 0xFFFFFFFF, 25, byref(data), byref(size)):
+        return None
+    try:
+        info = WTSINFOEX.from_address(data.value)
+        return {0: True, 1: False}.get(info.flags) if info.level == 1 else None
+    finally:
+        wts.WTSFreeMemory(data)
+
+
+def wallpaper() -> str:
+    path = ctypes.create_unicode_buffer(1024)
+    user32.SystemParametersInfoW(0x73, 1024, path, 0)  # SPI_GETDESKWALLPAPER
+    return path.value
+
+
+def account_picture() -> str:
+    """The picture of the Windows account."""
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList") as people:
+            for i in range(winreg.QueryInfoKey(people)[0]):
+                who = winreg.EnumKey(people, i)
+                with winreg.OpenKey(people, who) as person:
+                    home = os.path.expandvars(winreg.QueryValueEx(person, "ProfileImagePath")[0])
+                if os.path.normcase(home) == os.path.normcase(os.environ.get("USERPROFILE", "")):
+                    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows\CurrentVersion\AccountPicture\Users" + "\\" + who) as pictures:
+                        return winreg.QueryValueEx(pictures, "Image240")[0]
+    except OSError:
+        pass
+    return ""
 
 
 def screens_off() -> None:

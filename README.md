@@ -96,8 +96,8 @@ Marked *Linux*: done by Hyprland or a Linux program, so not in the Windows versi
 - **[Popups](docs/MANUAL.md#popups)**: Control Centre, Calendar with reminders and a timer, Weather, System Dashboard,
   Spotlight search, clipboard and emoji, Power.
 - **[Notifications](docs/MANUAL.md#notifications)** on the Island and in a grouped centre, with Do Not Disturb.
-- **[Lock screen](docs/MANUAL.md#lock-screen)** with a large clock and what is playing, over the blurred desktop. *Linux*; Windows
-  keeps its own.
+- **[Lock screen](docs/MANUAL.md#lock-screen)** with a large clock and what is playing, over the blurred desktop. On Windows it is
+  a second lock with its own passcode: you see it after you sign in to Windows.
 - **[Look](docs/MANUAL.md#settings-look-and-shell)**: light and dark, over 60 accent themes or the colours of the music
   that plays, 16 icon styles, wallpaper, and liquid glass if you like it. *Linux*: wallpaper parallax and blur behind
   the glass.

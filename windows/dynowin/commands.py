@@ -497,8 +497,8 @@ def p_wlpaste(_args, run):
         native.clipboard.recording -= 1
 
 
-def p_getent(_args, run):
-    run.finish(0, f"user:x:1000:1000:{win.full_name()}:/:/\n")
+def p_getent(args, run):
+    run.finish(0, f"{args[-1]}:x:1000:1000:{win.full_name()}:/:/\n")
 
 
 def p_true(_args, run):

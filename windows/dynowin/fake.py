@@ -36,7 +36,11 @@ def battery(): return {"present": True, "onBattery": True, "percentage": .76, "s
 def power_mode(): return 1
 def set_power_mode(m): return True
 def power(a): return True
-def lock(): pass
+def lock(): print("[fake] Windows locks")
+def session_locked(): return False
+def wallpaper(): return os.environ.get("DYNO_WALLPAPER", "")
+def account_picture(): return ""
+def keep_over(ours): pass
 def screens_off(): pass
 def keep_awake(on): pass
 def idle_seconds(): return 0
@@ -81,3 +85,9 @@ class Wifi:
     def connect(self, n, p): return True
     def disconnect(self): pass
     def forget(self, n): pass
+
+
+class KeyGuard:
+    alive = 0
+    works = True
+    def stop(self): pass

@@ -4,6 +4,10 @@
 - To update, choose **Quit** from its icon near the clock and replace the file. Your settings stay.
 - Shortcuts and what differs from Linux: [the guide](https://github.com/lacnka/dyno/blob/main/windows/README.md).
 
+### New in build 4
+- **A second lock screen in DynoShell's style.** After you sign in to Windows, it is there: large clock, your music, your picture and its own
+  passcode. Set the passcode in **Settings > Lock Screen**; without one, Enter opens it.
+
 ### Fixed in build 3
 - The Island sometimes stayed behind the other windows after a game or a film in fullscreen.
 - After a fullscreen app closes, the keyboard goes back to your app and not to the Island.

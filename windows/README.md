@@ -17,7 +17,10 @@ Right-click its icon near the clock for **Start with Windows** and **Quit**.
 ## What is different from Linux
 
 - The Island floats over a maximised app and keeps no strip of the screen free. A game or a film in fullscreen covers it.
-- Locking uses the lock screen of Windows.
+- The lock screen comes after the one of Windows. Lock as always (Win + L, the Control Centre, sleep), sign in to Windows, and DynoShell's
+  lock screen is there. Choose its passcode in **Settings > Lock Screen**; without one, Enter opens it. Forgot it? Click **Forgot passcode?**
+  there and sign in to Windows once more. Windows stays the lock that protects your computer: DynoShell is an ordinary program, and someone
+  who can sign in to your Windows can end it. While it is up it holds back Alt + Tab, Alt + F4 and the Windows key.
 - Windows still shows its own notifications beside DynoShell's. Reading them needs your permission (Settings > Privacy & security > Notifications).
 - Window tiling, window effects and blur behind glass belong to Hyprland, so their settings pages are not here.
 - Windows opens its own page to connect a Bluetooth device that is already paired.

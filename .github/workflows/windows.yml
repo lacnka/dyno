@@ -49,7 +49,7 @@ jobs:
         run: |
           $env:DYNO_TRACE = "1"
           $p = Start-Process dist/DynoShell.exe -ArgumentList "--test","--out=test-out" -PassThru
-          if (-not $p.WaitForExit(240000)) { $p.Kill(); Write-Host "::error::It did not end by itself" }
+          if (-not $p.WaitForExit(330000)) { $p.Kill(); Write-Host "::error::It did not end by itself" }
           Copy-Item "$env:LOCALAPPDATA/DynoShell/log.txt" test-out/log.txt -ErrorAction SilentlyContinue
           Get-Content test-out/log.txt
           if (Test-Path test-out/sheet.jpg) { "SHEET-START"; [Convert]::ToBase64String([IO.File]::ReadAllBytes("test-out/sheet.jpg"), "InsertLineBreaks"); "SHEET-END" }

@@ -63,10 +63,20 @@ def already_running(words) -> bool:
 
 
 def first_settings():
-    """Windows locks this computer with its own screen, which knows your password, PIN or face."""
-    file = paths.CONFIG / "dynoshell" / "settings.json"
+    file, done = paths.CONFIG / "dynoshell" / "settings.json", paths.STATE / "lock-screen-on"
     if not file.exists():
-        file.write_text(json.dumps({"lockScreenEnabled": False, "osLogoId": "windows"}), encoding="utf-8")
+        file.write_text(json.dumps({"osLogoId": "windows"}), encoding="utf-8")
+    elif not done.exists():
+        # The first versions had no lock screen of their own and turned it off here.
+        try:
+            now = json.loads(file.read_text(encoding="utf-8"))
+            now["lockScreenEnabled"] = True
+            part = file.with_name(file.name + ".part")
+            part.write_text(json.dumps(now, ensure_ascii=False, indent=2), encoding="utf-8")
+            os.replace(part, file)
+        except (OSError, ValueError, TypeError) as error:
+            print("W|settings|", error)
+    done.touch()
 
 
 def main(argv=None):
@@ -94,6 +104,7 @@ def main(argv=None):
     layershell.native = native
     engine = QQmlEngine()
     engine.rootContext().setContextProperty("Native", native)
+    engine.rootContext().setContextProperty("SecondLock", native.lock)
     engine.addImageProvider("dyno", Pictures(native))
     engine.addImportPath(str(BASE / "qml"))
     engine.warnings.connect(lambda errors: [print("W|engine|" + e.toString()) for e in errors])
