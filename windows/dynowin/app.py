@@ -132,6 +132,7 @@ def main(argv=None):
 
         def read():
             parts = bytes(socket.readAll()).decode(errors="replace").split()
+            print("[app] told:", *parts)
             if parts == ["quit"]:
                 app.quit()
             elif len(parts) >= 2:

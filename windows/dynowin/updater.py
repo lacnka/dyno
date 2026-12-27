@@ -252,8 +252,9 @@ def replace_with(kind, version, installer, source):
                      f"--pids={os.getpid()},{os.getppid()}"], cwd=FOLDER)
     except OSError as error:
         raise Problem(refused) from error
+    print("[update] the installer runs:", run.pid)
     try:
-        run.wait(STARTS_WITHIN)
+        print("[update] it ended by itself:", run.wait(STARTS_WITHIN))
     except subprocess.TimeoutExpired:
         end_tree(run.pid)
     raise Problem(load()["problem"] or refused)
@@ -285,6 +286,7 @@ def go_back(state, index):
 
 def handle(args, say=lambda text: None, metered=lambda: False, online=lambda: True) -> dict:
     """The answer to `dynoshell-update <args>`."""
+    print("[update] asked:", *args)
     with BUSY:
         state = load()
         try:
@@ -327,6 +329,7 @@ def handle(args, say=lambda text: None, metered=lambda: False, online=lambda: Tr
         if not state["pending"]:
             tidy(state)
         save(state)
+        print("[update] answer:", state["result"], "|", state["problem"])
         return {**state, "channel": "stable", "current": {"version": installed(), "commit": ""}}
 
 

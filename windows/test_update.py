@@ -31,6 +31,8 @@ def check(name, good, more=""):
     global failed
     failed += not good
     print("CHECK", "ok  " if good else "FAIL", name, f"({more})" if more != "" else "", flush=True)
+    if not good:
+        raise SystemExit(1)  # the next ones build on it
     return good
 
 
@@ -104,7 +106,7 @@ def stop():
 def logs(name):
     for file in (UPDATES / "install.log", STATE / "log.txt"):
         if file.exists():
-            print(f"--- {name}: {file.name}\n" + "\n".join(file.read_text(encoding="utf-8", errors="replace").splitlines()[-25:]), flush=True)
+            print(f"--- {name}: {file.name}\n" + "\n".join([x[:300] for x in file.read_text(encoding="utf-8", errors="replace").splitlines() if not x.startswith(("RUN", "MISSING"))][-60:]), flush=True)
 
 
 for old in (STATE, Path(os.environ["APPDATA"]) / "dynoshell"):
@@ -168,8 +170,12 @@ try:
     check("one that never comes up is taken back", seen and wait(lambda: "did not start" in state()["problem"] and digest(PROGRAM) == new_sha and running(), 120), state()["problem"])
     logs("taken back")
 finally:
-    stop()
     logs("end")
+    try:
+        print("state:", state(), [p.name for p in UPDATES.iterdir()], [(p.info["pid"], p.info["exe"]) for p in psutil.process_iter(["pid", "exe"]) if "DynoShell" in (p.info["exe"] or "")], flush=True)
+    except OSError as error:
+        print(error)
+    stop()
     server.shutdown()
     shutil.rmtree(PLACE, ignore_errors=True)
 sys.exit(1 if failed else 0)
