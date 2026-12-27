@@ -12,8 +12,7 @@ Changes of this copy (github.com/lacnka/dyno) to DynoShell 1.5.0.
 - `qs ipc call media play`, `next` and `previous`. The media keys use it, so `playerctl` is not needed.
 - With a `hyprland.conf`, `./dyno` binds the four main shortcuts, on keys that are free.
 - Windows: DynoShell's lock screen, after the one of Windows, with a passcode of its own (Settings > Lock Screen).
-- **Only the Island at rest** (Settings > Island & Popups): the pills beside it come with the pointer and go again. On in the Windows version.
-- Windows: `DynoShell.exe` is on the Releases page, for everyone, and follows `main` by itself.
+- Windows: `DynoShell.exe` is on the Releases page, for everyone, and follows `main` by itself. It has its own numbers, from 1.0: [every version](docs/RELEASES.md).
 
 ### Changed
 - App and tray icons come from the icon theme of the system; `MacTahoe-blue` is not asked for any more. Settings >
@@ -26,6 +25,7 @@ Changes of this copy (github.com/lacnka/dyno) to DynoShell 1.5.0.
 - Windows: the Island floats over a maximised app and does not push it down any more, also with a taskbar that hides itself.
 - Windows: the Island sometimes stayed behind the other windows after a game or a film in fullscreen.
 - Windows: the Island stood still after Windows was locked and opened again.
+- The pills beside the Island stayed after pointing at it: **Only the Island at rest** (Settings > Island & Popups), on in the Windows version.
 - Windows: after a fullscreen app closed, the keyboard could go to the Island and not to your app.
 
 ## 1.5.0 - 2026-12-25

@@ -110,7 +110,7 @@ jobs:
             if [ "$(gh api "repos/$GH_REPO/compare/$now...$GITHUB_SHA" -q .status)" = behind ]; then echo "a newer one is there"; exit 0; fi
           fi
           sha256sum DynoShell.exe > DynoShell.exe.sha256
-          title="DynoShell for Windows $(cat VERSION)"
+          title="DynoShell for Windows $(cat windows/VERSION)"
           { cat windows/RELEASE.md; echo; echo "Built from ${GITHUB_SHA::7} on $(date -u +%F). SHA-256: \`$(cut -d' ' -f1 DynoShell.exe.sha256)\`"; } > notes.md
           if gh release view windows > /dev/null 2>&1; then
             gh release upload windows DynoShell.exe DynoShell.exe.sha256 --clobber

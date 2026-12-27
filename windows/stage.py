@@ -109,6 +109,22 @@ ENTRIES = ENTRIES.filter(function (e) { return shown(e.page) && NO_OPTIONS.index
 """ % json.dumps(HIDDEN)
 
 
+NEWS = [
+    ("island", "Only the Island at rest", "The pills beside it come when you point at it and go a moment after you leave. Settings > Island & Popups."),
+    ("lock", "A second lock screen", "After the one of Windows, with a passcode of its own. Settings > Lock Screen."),
+    ("layers", "It goes on after unlocking", "The Island stood still after Windows was locked and opened again."),
+    ("windows", "Over your apps", "The Island floats over a maximised app, and comes back above it after a game or a film in fullscreen."),
+]
+
+
+def news(text):
+    """Settings > About: the number of the Windows version and what is new in it."""
+    start, end = text.index('var WHATS_NEW_VERSION = '), text.index("// Whether the page may open a link")
+    items = [{"icon": icon, "title": title, "text": line} for icon, title, line in NEWS]
+    version = (HERE / "VERSION").read_text(encoding="utf-8").strip()
+    return text[:start] + f"var WHATS_NEW_VERSION = {json.dumps(version)}\n\nvar WHATS_NEW = {json.dumps(items, indent=4)}\n\n" + text[end:]
+
+
 def main():
     shutil.rmtree(OUT, ignore_errors=True)
     OUT.mkdir(parents=True)
@@ -125,6 +141,10 @@ def main():
                 raise SystemExit(f"{name}: expected once, found {text.count(old)} times: {old!r}")
             text = text.replace(old, new)
         path.write_text(text, encoding="utf-8", newline="\n")
+    # The Windows version has numbers and news of its own.
+    shutil.copy2(HERE / "VERSION", OUT / "VERSION")
+    path = OUT / "components/settings/AboutInfo.js"
+    path.write_text(news(path.read_text(encoding="utf-8")), encoding="utf-8", newline="\n")
     path = OUT / "components/settings/SettingsCatalog.js"
     path.write_text(catalog(path.read_text(encoding="utf-8")), encoding="utf-8", newline="\n")
     # Windows draws with Direct3D: the shaders again, with that in them too.

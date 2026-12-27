@@ -4,24 +4,28 @@
 - To update, choose **Quit** from its icon near the clock and replace the file. Your settings stay.
 - Shortcuts and what differs from Linux: [the guide](https://github.com/lacnka/dyno/blob/main/windows/README.md).
 
-### New in build 6
-- **Only the Island at rest.** The pills beside it come when you point at it and go a moment after you leave. To keep them always, turn it off in
-  **Settings > Island & Popups > Around the Island**.
+### Fixed in 1.1.2
+- **Only the Island stays while it rests.** The pills beside it come when you point at it and go a moment after you leave. To keep them always,
+  turn it off in **Settings > Island & Popups > Around the Island**.
+- Settings > About shows the number of this version and what is new in it.
 
-### Fixed in build 5
+### Fixed in 1.1.1
 - The Island stood still after Windows was locked and opened again.
 
-### New in build 4
+### New in 1.1
 - **A second lock screen in DynoShell's style.** After you sign in to Windows, it is there: large clock, your music, your picture and its own
   passcode. Set the passcode in **Settings > Lock Screen**; without one, Enter opens it.
 
-### Fixed in build 3
+### Fixed in 1.0.2
 - The Island sometimes stayed behind the other windows after a game or a film in fullscreen.
 - After a fullscreen app closes, the keyboard goes back to your app and not to the Island.
 
-### Fixed in build 2
+### Fixed in 1.0.1
 - The Island floats over a maximised app and does not push it down any more, also with a taskbar that hides itself.
 - The cover of the playing song vanished from the small Island after pointing at it, and an empty space stayed.
+
+### 1.0
+- The first DynoShell for Windows: the original interface in one program.
 
 [Every version and its notes](https://github.com/lacnka/dyno/blob/main/docs/RELEASES.md)
 

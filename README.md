@@ -10,6 +10,7 @@
 ![Version](https://img.shields.io/badge/version-1.5.0-brightgreen)
 ![Status](https://img.shields.io/badge/status-stable-brightgreen)
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4)
+![Windows version](https://img.shields.io/badge/Windows%20version-1.1.2-0078d4)
 ![Hyprland](https://img.shields.io/badge/Hyprland-0.55%2B%20(Lua%20config)-58e1ff)
 ![Quickshell](https://img.shields.io/badge/Quickshell-0.3.x-6c5ce7)
 ![Qt](https://img.shields.io/badge/Qt-6.12-41cd52)
@@ -50,7 +51,7 @@ One file, `DynoShell.exe`. No Hyprland, no Linux, nothing else to install.
 3. The program is not signed, so Windows may warn about it: **More info**, then **Run anyway**.
 
 To update, choose **Quit** from its icon near the clock, download it again and replace the file. Your settings stay.
-[What each version fixed](docs/RELEASES.md).
+[Every version and what it brought](docs/RELEASES.md).
 
 Right-click its icon near the clock for **Start with Windows** and **Quit**.
 

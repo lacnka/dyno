@@ -1,19 +1,24 @@
 # DynoShell for Windows: every version
 
-All of them are DynoShell 1.5.0. **[Download the newest](https://github.com/lacnka/dyno/releases/latest/download/DynoShell.exe)**
+**[Download the newest](https://github.com/lacnka/dyno/releases/latest/download/DynoShell.exe)**
 
-## Build 6 - 2026-12-27 (newest)
+The numbers are those of the Windows version; it is made from [DynoShell by falaaaaaaafel](https://github.com/falaaaaaaafel/dynoshell) 1.5.0.
+**2.0** would be a big redesign, **1.1** brings something new, **1.1.1** only fixes bugs. Up to 1.1.1 the program itself still says 1.5.0.
 
-### New
-- Only the Island stays on the screen while it rests. The pills beside it (windows, music, the bell and the others) come when you point at it
-  and go 2.5 seconds after you leave. To keep them always, turn off **Settings > Island & Popups > Around the Island > Only the Island at rest**.
+## 1.1.2 - 2026-12-27 (newest)
 
-## Build 5 - 2026-12-27
+### Fixed
+- The pills beside the Island (windows, music, the bell and the others) stayed after pointing at it. Now only the Island is there while it rests:
+  they come when you point at it and go 2.5 seconds after you leave. To keep them always, turn off
+  **Settings > Island & Popups > Around the Island > Only the Island at rest**.
+- Settings > About shows the number of this version and what is new in it.
+
+## 1.1.1 - 2026-12-27
 
 ### Fixed
 - The Island stood still after Windows was locked and opened again.
 
-## Build 4 - 2026-12-27
+## 1.1 - 2026-12-27
 
 ### New
 - A second lock screen in DynoShell's style, after the one of Windows: large clock, your music, your picture and its own passcode.
@@ -21,24 +26,24 @@ All of them are DynoShell 1.5.0. **[Download the newest](https://github.com/lacn
 - **Forgot passcode?** on the lock screen: sign in to Windows again and the old passcode is gone.
 
 ### Known problem
-- The Island stands still after Windows was locked and opened again (fixed in build 5).
+- The Island stands still after Windows was locked and opened again (fixed in 1.1.1).
 
-## Build 3 - 2026-12-26
+## 1.0.2 - 2026-12-26
 
 ### Fixed
 - The Island sometimes stayed behind the other windows after a game or a film in fullscreen.
 - After a fullscreen app closes, the keyboard goes back to your app and not to the Island.
 
-## Build 2 - 2026-12-26
+## 1.0.1 - 2026-12-26
 
 ### Fixed
 - The Island floats over a maximised app and does not push it down any more, also with a taskbar that hides itself.
 - The cover of the playing song vanished from the small Island after pointing at it, and an empty space stayed.
 
 ### Known problem
-- The Island can stay behind the other windows after a game or a film in fullscreen (fixed in build 3).
+- The Island can stay behind the other windows after a game or a film in fullscreen (fixed in 1.0.2).
 
-## Build 1 - 2026-12-26
+## 1.0 - 2026-12-26
 
 The first DynoShell for Windows.
 
@@ -49,6 +54,6 @@ The first DynoShell for Windows.
 - Shortcuts, an icon near the clock, and **Start with Windows**.
 
 ### Known problems
-- The Island keeps a strip at the top of the screen, so a maximised app starts below it (fixed in build 2).
-- The cover of the playing song vanishes from the small Island after pointing at it (fixed in build 2).
-- The Island can stay behind the other windows after a game or a film in fullscreen (fixed in build 3).
+- The Island keeps a strip at the top of the screen, so a maximised app starts below it (fixed in 1.0.1).
+- The cover of the playing song vanishes from the small Island after pointing at it (fixed in 1.0.1).
+- The Island can stay behind the other windows after a game or a film in fullscreen (fixed in 1.0.2).
