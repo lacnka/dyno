@@ -5,7 +5,14 @@
 The numbers are those of the Windows version; it is made from [DynoShell by falaaaaaaafel](https://github.com/falaaaaaaafel/dynoshell) 1.5.0.
 **2.0** would be a big redesign, **1.1** brings something new, **1.1.1** only fixes bugs. Up to 1.1.1 the program itself still says 1.5.0.
 
-## 1.3 - 2026-12-27 (newest)
+## 1.3.1 - 2026-12-28 (newest)
+
+### Fixed
+- DynoShell could run twice when it was started again while it was still starting, for example right after an update. The two lock screens then
+  took the keyboard from each other, so the screen flickered and no passcode worked. Now there is only ever one.
+- An update also closes a second DynoShell that an earlier version left running.
+
+## 1.3 - 2026-12-27
 
 ### New
 - **Make the Control Centre your own.** In **Settings > Control Centre** you choose which parts it shows and in which order: music, volume and

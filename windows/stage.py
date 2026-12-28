@@ -125,12 +125,12 @@ ENTRIES = ENTRIES.filter(function (e) { return shown(e.page) && NO_OPTIONS.index
 
 
 NEWS = [
+    ("lock", "Only ever one", "Started twice, DynoShell had two lock screens that took the keyboard from each other. That cannot happen any more."),
     ("controlcentre", "Your own Control Centre", "Choose what it shows, in which order, and its buttons, with four new ones. Settings > Control Centre."),
     ("reset", "It updates itself", "A new version is fetched for you and waits. One click installs it, one goes back. Settings > Updates."),
     ("island", "Only the Island at rest", "The pills beside it come when you point at it and go a moment after you leave. Settings > Island & Popups."),
     ("lock", "A second lock screen", "After the one of Windows, with a passcode of its own. Settings > Lock Screen."),
     ("layers", "It goes on after unlocking", "The Island stood still after Windows was locked and opened again."),
-    ("windows", "Over your apps", "The Island floats over a maximised app, and comes back above it after a game or a film in fullscreen."),
 ]
 
 

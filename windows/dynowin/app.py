@@ -59,10 +59,21 @@ def already_running(words) -> bool:
     socket = QLocalSocket()
     socket.connectToServer(NAME)
     if not socket.waitForConnected(300):
-        return False
+        return socket.error() == QLocalSocket.LocalSocketError.SocketAccessError  # it runs as administrator
     socket.write(" ".join(words or ["island", "settings"]).encode())
     socket.waitForBytesWritten(1000)
     return True
+
+
+def only_one(words) -> bool:
+    """Two of them would each have an Island and a lock screen, and take the keyboard from each other. One that still starts does not answer
+    yet, so the answer alone is not enough; versions up to 1.3 only answer."""
+    win = commands.win
+    if win.claim(NAME):
+        return not already_running(words)
+    if already_running(words):
+        return False
+    return win.claim(NAME, 10)  # it still starts, or it is just closing
 
 
 def first_settings():
@@ -93,7 +104,7 @@ def main(argv=None):
     app.setQuitOnLastWindowClosed(False)
     testing = "--test" in argv
     words = [a for a in argv[1:] if not a.startswith("--")]
-    if not testing and already_running(words):
+    if not testing and not only_one(words):
         return 0
 
     # Only now: a second start must not empty the log of the first.

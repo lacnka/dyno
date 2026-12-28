@@ -120,9 +120,15 @@ old_sha = digest(PROGRAM)
 try:
     # By itself: found at the start, fetched, and then it waits.
     new_sha = offer("90.1", b"\nnew")
-    launch()
+    for _ in range(3):  # an impatient double-click
+        launch()
+        time.sleep(0.4)
     check("it finds and fetches the update after it starts", wait(lambda: state()["prepared"]["version"] == "90.1", 90))
     time.sleep(3)
+    check("started three times at once, it is there once", len(running()) == 2, running())  # the program and the one that unpacked it
+    launch()
+    time.sleep(12)
+    check("and still once when it is started again", len(running()) == 2, running())
     check("and installs nothing by itself", digest(PROGRAM) == old_sha and state()["told"] == "90.1", state()["told"])
 
     before, begin = running(), time.time()

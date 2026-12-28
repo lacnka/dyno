@@ -4,6 +4,10 @@
 - It updates itself: **Settings > Updates**. From 1.1.2 or older, once by hand: choose **Quit** from its icon near the clock and replace the file. Your settings stay.
 - Shortcuts and what differs from Linux: [the guide](https://github.com/lacnka/dyno/blob/main/windows/README.md).
 
+### Fixed in 1.3.1
+- **DynoShell could run twice**, when it was started again while it was still starting. Two lock screens then took the keyboard from each
+  other and no passcode worked. Now there is only ever one.
+
 ### New in 1.3
 - **Make the Control Centre your own.** Choose what it shows, in which order, and which buttons it has: **Settings > Control Centre**.
   New buttons: Night Light, Mute, Lock and Settings.

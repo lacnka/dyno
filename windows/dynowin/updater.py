@@ -248,8 +248,7 @@ def replace_with(kind, version, installer, source):
         raise Problem(f"DynoShell may not change the folder it is in ({PROGRAM.parent}). Move DynoShell.exe to a folder of your own, such as Documents, and start it from there.")
     refused = f"Windows did not let DynoShell {version} start, so nothing was changed. Smart App Control or a virus scanner may be in the way."
     try:
-        run = start([installer, "--install-update", f"--kind={kind}", f"--version={version}", f"--old={installed()}", f"--source={source}", f"--target={PROGRAM}",
-                     f"--pids={os.getpid()},{os.getppid()}"], cwd=FOLDER)
+        run = start([installer, "--install-update", f"--kind={kind}", f"--version={version}", f"--old={installed()}", f"--source={source}", f"--target={PROGRAM}"], cwd=FOLDER)
     except OSError as error:
         raise Problem(refused) from error
     print("[update] the installer runs:", run.pid)
@@ -358,7 +357,7 @@ def end_tree(pid):
         pass
 
 
-def close_old(pids, target):
+def close_old(target):
     """Asks it to close, as Quit in its menu does. One that does not listen is ended."""
     import psutil
     name = "DynoShell-" + os.environ.get("USERNAME", "me")  # app.NAME
@@ -368,14 +367,9 @@ def close_old(pids, target):
             time.sleep(0.5)
     except OSError as error:
         print("no answer from the old one:", error, flush=True)
-    old = []
-    for pid in pids:
-        try:
-            one = psutil.Process(pid)
-            if os.path.normcase(one.exe()) == os.path.normcase(str(target)):
-                old.append(one)
-        except psutil.Error:
-            pass
+    # Every one that runs from this file: up to 1.3 there could be two, and each keeps the file from being replaced.
+    here = os.path.normcase(str(target))
+    old = [one for one in psutil.process_iter(["exe"]) if os.path.normcase(one.info["exe"] or "") == here]
     for one in psutil.wait_procs(old, 25)[1]:
         print("ended", one.pid, flush=True)
         one.kill()
@@ -434,7 +428,7 @@ def install(argv) -> int:
         shutil.copyfile(source, trial)
         if fingerprint(trial) != fingerprint(source):
             raise OSError("the copy is not the same")
-        close_old([int(p) for p in option["pids"].split(",")], target)
+        close_old(target)
         closed = True
         put(source, target)
         state = load()

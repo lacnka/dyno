@@ -36,6 +36,7 @@ def battery(): return {"present": True, "onBattery": True, "percentage": .76, "s
 def power_mode(): return 1
 def set_power_mode(m): return True
 def power(a): return True
+def claim(name, wait=0): return True
 def lock(): print("[fake] Windows locks")
 def session_locked(): return False
 def wallpaper(): return os.environ.get("DYNO_WALLPAPER", "")

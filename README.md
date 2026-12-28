@@ -10,7 +10,7 @@
 ![Version](https://img.shields.io/badge/version-1.5.0-brightgreen)
 ![Status](https://img.shields.io/badge/status-stable-brightgreen)
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4)
-![Windows version](https://img.shields.io/badge/Windows%20version-1.3-0078d4)
+![Windows version](https://img.shields.io/badge/Windows%20version-1.3.1-0078d4)
 ![Hyprland](https://img.shields.io/badge/Hyprland-0.55%2B%20(Lua%20config)-58e1ff)
 ![Quickshell](https://img.shields.io/badge/Quickshell-0.3.x-6c5ce7)
 ![Qt](https://img.shields.io/badge/Qt-6.12-41cd52)

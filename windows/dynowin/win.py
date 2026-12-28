@@ -777,6 +777,22 @@ def power(action: str) -> bool:
     return subprocess.run(["shutdown.exe", flag] + ([] if action == "logout" else ["/t", "0"]), creationflags=NO_WINDOW).returncode == 0
 
 
+_claims: list[int] = []  # kept until the program ends; Windows gives them back, also after a crash
+
+
+def claim(name: str, wait: float = 0) -> bool:
+    """Whether this program is the only one with that name now. No two can hear yes."""
+    if not _claims:
+        kernel32.CreateMutexW.restype = c_void_p
+        kernel32.CreateMutexW.argtypes = [c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
+        kernel32.WaitForSingleObject.argtypes = [c_void_p, wintypes.DWORD]
+        handle = kernel32.CreateMutexW(None, False, "Local\\" + name)
+        if not handle:
+            return ctypes.get_last_error() != 5  # 5: it belongs to one that runs as administrator
+        _claims.append(handle)
+    return kernel32.WaitForSingleObject(_claims[0], int(wait * 1000)) in (0, 0x80)
+
+
 def lock() -> None:
     user32.LockWorkStation()
 
