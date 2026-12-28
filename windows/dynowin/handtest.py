@@ -77,6 +77,8 @@ def steps(runner):
     rest.append(beside_it())
     runner.picture("rest")
     check("the pills beside the Island come with the pointer and go again", rest == [False, True, True, False], rest)
+    user32.SetCursorPos(int(island[0]), int(island[1]))
+    yield 800  # it grows under the pointer first
     yield from click(*island)
     yield 1200
     check("a click on the Island opens it", under(*island) == own and (popup() != "" or panel.takes(g.width() // 2, 90)), f"popup {popup()!r}")

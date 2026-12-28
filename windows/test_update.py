@@ -65,6 +65,12 @@ def running():
     return sorted(found)
 
 
+def only_one():
+    """Two processes: the program and the one that unpacked it. The unpacker of a copy that went again needs a moment to clean up; a second
+    DynoShell would stay."""
+    return wait(lambda: len(running()) == 2, 45) and not wait(lambda: len(running()) != 2, 3)
+
+
 def tell(words):
     def act():
         with open(rf"\\.\pipe\DynoShell-{os.environ['USERNAME']}", "wb", buffering=0) as pipe:
@@ -125,10 +131,11 @@ try:
         time.sleep(0.4)
     check("it finds and fetches the update after it starts", wait(lambda: state()["prepared"]["version"] == "90.1", 90))
     time.sleep(3)
-    check("started three times at once, it is there once", len(running()) == 2, running())  # the program and the one that unpacked it
+    check("started three times at once, it is there once", only_one(), running())
+    first = running()
     launch()
     time.sleep(12)
-    check("and still once when it is started again", len(running()) == 2, running())
+    check("and still once when it is started again", only_one() and running() == first, f"{first} then {running()}")
     check("and installs nothing by itself", digest(PROGRAM) == old_sha and state()["told"] == "90.1", state()["told"])
 
     before, begin = running(), time.time()
